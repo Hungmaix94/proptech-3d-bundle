@@ -1,47 +1,55 @@
 ---
 name: proptech-3d-bundle
-version: 1.0.0
+version: 1.0.1
 license: MIT
-description: Use when creating, normalizing, upgrading, packaging, or validating 3D real-estate bundles (project.glb, context.glb, behavior.json, CMS zip) or 3D amenities, sky, foliage, and WebGL performance tiers for PropTech Web and Flutter native.
+description: Use when creating, normalizing, packaging, or validating 3D real-estate bundles (project.glb, context.glb, behavior.json, CMS zip), 3D amenities, sky, foliage, and WebGL tiers for PropTech Web and Flutter native. Kích hoạt khi tạo mô hình 3D dự án, sinh gói 3D chuẩn project.glb context.glb behavior.json, đóng gói zip CMS hoặc kiểm định chất lượng 3D.
 ---
 
 # PropTech 3D Bundle
 
-Unified pipeline for building, packaging, and validating cross-platform real-estate 3D bundles shared identically by Web (Three.js + MapLibre) and Flutter Native (`flutter_scene 0.24.6` on Flutter GPU, never WebView).
+## Hướng dẫn nhanh (Tiếng Việt)
 
-## Standard Output Contract (A1 Core 3-File Bundle)
+Sinh, đóng gói và kiểm định gói 3D bất động sản dùng chung cho Web (Three.js + MapLibre) và Flutter native (`flutter_scene 0.24.6` trên Flutter GPU, không dùng WebView).
 
-Default generation into `<out_dir>` embeds all 3D textures inside `project.glb` and packages ONLY the 3 core files into `<slug>-bundle.zip` (2D popup images come from CMS API):
-1. `behavior.json` (schema `"1.1"`, `origin_geo`, `assets`, `camera`, `typology`, `buildings[]`/`zones[]`, `units[]` with `pick_aabb_m`, `sun`, `amenities`, `connectivity`, `quality_tiers`, `live_data`, `map_base`, `meta`, zero loose image paths and zero price/status keys).
-2. `project.glb` (plain glTF 2.0, `extensionsUsed = []`, `<= 150,000` triangles, `<= 8 MB`, embedded PNG/JPEG `<= 2048px` and `<= 1.5 MB` total):
-   - `DECOR__ground` cleanly cropped (`< 2%` white pixels in 8px border).
+| Tệp trong `<slug>-bundle.zip` | Nội dung | Giới hạn |
+|---|---|---|
+| `behavior.json` | Gốc địa lý, camera, tòa, căn, nắng, tiện ích | Schema `1.1`, không ảnh rời, không giá/trạng thái |
+| `project.glb` | Mô hình dự án, texture nhúng sẵn | 150.000 tam giác, 8 MB |
+| `context.glb` | Nhà, đường, nước, công viên xung quanh | 50.000 tam giác, 3 MB |
+
+Chạy nhanh:
+
+```bash
+python3 scripts/generate_bundle.py <config_or_intake> --out <out_dir>
+python3 scripts/package_cms_zip.py <out_dir>
+python3 scripts/validate_bundle.py <out_dir> --strict --json
+```
+
+Quy tắc cốt lõi: tên node `[A-Za-z0-9_-]` nối bằng `__`; ẩn `FLOOR__`, `UNIT__` bằng `extras.visible=false`, không ẩn `DECOR__`, `CONTEXT__`; tối đa 50 draw call; `--strict` phải 0 lỗi, 0 cảnh báo trước khi tải zip lên CMS.
+
+## Output Contract (A1 Core 3-File Bundle)
+
+Generation embeds all 3D textures in `project.glb` and zips ONLY 3 files into `<slug>-bundle.zip` (2D popup images come from the CMS API):
+1. `behavior.json`: schema `"1.1"`, `origin_geo`, `assets`, `camera`, `typology`, `buildings[]`/`zones[]`, `units[]` with `pick_aabb_m`, `sun`, `amenities`, `connectivity`, `quality_tiers`, `live_data`, `map_base`, `meta`; zero loose image paths, zero price/status keys.
+2. `project.glb`: plain glTF 2.0, `extensionsUsed = []`, `<= 150,000` tris, `<= 8 MB`, embedded PNG/JPEG `<= 2048px`, `<= 1.5 MB` total.
+   - `DECOR__ground` cropped clean (`< 2%` white pixels in 8px border).
    - `BLDG__<tower>__SHELL` visible with facade `baseColorTexture` and `NORMAL`.
-   - `FLOOR__<tower>__<floor>` hidden (`extras.visible=false`), keeping exterior facade walls, border rim, and UV-mapped floorplan top.
-   - `UNIT__<code>` hidden (`extras.visible=false`), `<= 12` triangles: flat polygon (`height <= 0.15m`, up to 14 vertices) flush on `y_top_slab` for highrise, or lot pick shell for lowrise.
-3. `context.glb` (plain glTF 2.0, `<= 50,000` triangles, `<= 3 MB`): `CONTEXT__buildings` (excluding parcel interior), `CONTEXT__roads`, `CONTEXT__water`, `CONTEXT__park`.
-4. `build-report.json` and `validation-report.json` (`--strict` 0 errors, 0 warnings).
-5. `<slug>-bundle.zip` flat archive containing only `behavior.json`, `project.glb`, and `context.glb`, ready for `POST /api/cms/projects/{id}/map3d-bundle/`.
+   - `FLOOR__<tower>__<floor>` hidden, keeps facade walls, border rim, UV-mapped floorplan top.
+   - `UNIT__<code>` hidden, `<= 12` tris: flat polygon (`height <= 0.15m`, `<= 14` vertices) on `y_top_slab` (highrise) or lot pick shell (lowrise).
+3. `context.glb`: plain glTF 2.0, `<= 50,000` tris, `<= 3 MB`: `CONTEXT__buildings` (excluding parcel), `CONTEXT__roads`, `CONTEXT__water`, `CONTEXT__park`.
+4. `build-report.json`, `validation-report.json` (`--strict`: 0 errors, 0 warnings).
+5. `<slug>-bundle.zip`: flat, ready for `POST /api/cms/projects/{id}/map3d-bundle/`.
 
-Optional `--with-preview-media`: generates `layouts/` and `amenities/` PNG assets (`<= 2048px`) and includes them in `behavior.json` and `<slug>-bundle.zip` for offline standalone demos without CMS.
-
-## Quick Commands
+`--with-preview-media` adds `layouts/` and `amenities/` PNGs (`<= 2048px`) to `behavior.json` and the zip for offline demos.
 
 ```bash
 python3 scripts/fetch_project_inputs.py <slug> --out <intake_dir>
-python3 scripts/generate_bundle.py <config_or_intake> --out <out_dir>
-python3 scripts/generate_bundle.py <config_or_intake> --out <out_dir> --with-preview-media
-python3 scripts/package_cms_zip.py <out_dir>
-python3 scripts/validate_bundle.py <out_dir> --strict --json
 python3 scripts/validate_bundle.py --zip <out_dir>/<slug>-bundle.zip --strict
 python3 scripts/validate_bundle.py --selfcheck
 python3 -m unittest discover -s tests -v
 ```
 
-## Core Rules
-
-- Node names use `[A-Za-z0-9_-]` separated by `__`: `BLDG__`, `BLDG__*__SHELL`, `FLOOR__*__*`, `UNIT__*`, `ZONE__*`, `ZONE__*__MASS`, `CONTEXT__*`, `DECOR__*`.
-- Overview draw calls `<= 50` (hidden `FLOOR__` and `UNIT__` excluded; never hide `DECOR__` or `CONTEXT__` via `extras.visible=false`).
-- Keep the shared UI viewer generic and slug-free; keep project coordinates and palettes in manifests.
+Keep the shared UI viewer generic and slug-free; keep coordinates and palettes in manifests.
 
 ## References
 
@@ -50,4 +58,4 @@ python3 -m unittest discover -s tests -v
 - [Amenities, Sky & Foliage Recipes](references/amenity-and-foliage-recipes.md)
 - [Data Intake & CMS Packaging](references/intake-and-cms-packaging.md)
 - [Validation & Visual Checklist](references/validation-checklist.md)
-- Examples: [Highrise](references/example-highrise/behavior.json) and [Lowrise](references/example-lowrise/behavior.json)
+- Examples: [Highrise](references/example-highrise/behavior.json), [Lowrise](references/example-lowrise/behavior.json)
