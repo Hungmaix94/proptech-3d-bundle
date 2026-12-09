@@ -1,0 +1,69 @@
+{
+  "skill_name": "proptech-3d-bundle",
+  "version": "2.0",
+  "evals": [
+    {
+      "id": 1,
+      "slug": "highrise_cad_floor_cut_zero_parallax",
+      "prompt": "Sinh gói 3D cao tầng chuẩn cho dự án 2 tòa có cắt tầng CAD, yêu cầu khi cắt tầng vẫn giữ mặt dựng ngoài + gờ viền + mặt bằng tầng, và tấm chọn UNIT__ phải phẳng <= 0.15m (<= 12 tam giác) để không lệch thị sai.",
+      "expectations": [
+        "Runs generate_bundle.py producing standard output files (behavior.json, project.glb, context.glb, build-report.json, validation-report.json, <slug>-bundle.zip containing only the 3 core files by default; layouts/ and amenities/ only with --with-preview-media)",
+        "Every FLOOR__ node has exterior facade + rim + UV floorplan top (no FLOOR_NO_EXTERIOR_FACADE)",
+        "Every highrise UNIT__ node is a flat polygon <= 0.15m tall and <= 12 triangles (no UNIT_FLOOR_PARALLAX_BOX)",
+        "Passes validate_bundle.py --strict and --zip with 0 errors and 0 warnings"
+      ]
+    },
+    {
+      "id": 2,
+      "slug": "lowrise_shophouse_subdivision",
+      "prompt": "Sinh gói 3D khu thấp tầng phân khu shophouse/liền kề với ZONE__*__MASS, UNIT__ vỏ lô, ảnh lưới phân khu và map_base neo OpenStreetMap.",
+      "expectations": [
+        "Produces ZONE__*__MASS merged mesh and hidden UNIT__ pick shells matching pick_aabb_m within 0.05m",
+        "Includes map_base with origin_geo inside parcel_polygon_lnglat and ground_corners_lnglat matching DECOR__ground <= 0.5m",
+        "Context buildings inside parcel_polygon_lnglat are filtered out",
+        "Passes validate_bundle.py --strict with 0 errors and 0 warnings"
+      ]
+    },
+    {
+      "id": 3,
+      "slug": "cms_admin_zip_import_security",
+      "prompt": "Đóng gói thư mục gói 3D thành <slug>-bundle.zip sạch sẽ để import lên POST /api/cms/projects/{id}/map3d-bundle/, kiểm tra loại bỏ .DS_Store, cấm symlink và path traversal.",
+      "expectations": [
+        "Uses package_cms_zip.py to write flat <slug>-bundle.zip atomically with os.replace",
+        "Rejects symlinks, '..', absolute paths, non-whitelisted extensions, and > 30MB archives",
+        "Passes validate_bundle.py --zip <slug>-bundle.zip --strict with exit code 0",
+        "Default <slug>-bundle.zip contains only the 3 core files (behavior.json, project.glb, context.glb); --with-preview-media includes layouts/ and amenities/"
+      ]
+    },
+    {
+      "id": 4,
+      "slug": "optimize_overview_under_50_draw_calls",
+      "prompt": "Gói 3D hiện có 120 cây và 10 tiện ích đặt thành từng node rời khiến góc nhìn tổng vượt 50 lệnh vẽ (BUDGET_DRAW_CALLS) và nặng trên Intel iGPU. Hãy gộp và tối ưu.",
+      "expectations": [
+        "Merges static amenities into DECOR__amenities and multi-puff trees into DECOR__trees without using extras.visible=false on DECOR__",
+        "Brings total overview draw calls <= 50 and passes validate_bundle.py --strict",
+        "Documents high/mid/low quality tiers and static shadow map rules"
+      ]
+    },
+    {
+      "id": 5,
+      "slug": "upgrade_v1_native_to_v2_bundle",
+      "prompt": "Chuyển đổi gói Map3DNative cũ (1 GLB có node tower:HH3-A và lot:HH3A-0501, native.json schema_version 1) sang chuẩn v2 dùng chung Web + Flutter.",
+      "expectations": [
+        "Maps tower: -> BLDG__/BLDG__*__SHELL/FLOOR__ and lot: -> UNIT__ with [A-Za-z0-9_-] charset",
+        "Splits project.glb + context.glb and generates behavior.json schema 1.1 with pick_aabb_m and zero price/status keys",
+        "Normalizes HH3A-0501 <-> HH3-A501 canonical unit matching without hardcoding live status"
+      ]
+    },
+    {
+      "id": 6,
+      "slug": "weak_device_quality_low_handling",
+      "prompt": "Thiết lập cấu hình quality_tiers và hành vi fallback cho máy yếu (Intel UHD / điện thoại RAM thấp / mất WebGL) trong gói 3D.",
+      "expectations": [
+        "Sets quality_tiers.low with load_context=false, shadows=false, fallback_2d_when_no_gpu=true",
+        "Keeps assets.context optional so skipping context.glb works cleanly",
+        "Never proposes WebView as a mobile fallback (native 3D or native 2D only)"
+      ]
+    }
+  ]
+}

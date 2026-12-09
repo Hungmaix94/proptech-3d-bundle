@@ -1,0 +1,381 @@
+#!/usr/bin/env python3
+"""fetch_project_inputs.py — Kéo & chuẩn hoá dữ liệu đầu vào dự án BĐS cho proptech-3d-bundle.
+
+Hỗ trợ 2 nguồn chuẩn (100% stdlib Python):
+  1. App Sale Public API (/projects/{slug}/, /units/?page_size=500, /buildings/, /buildings/{id}/floor-axis-matrix/, /map/)
+  2. Dữ liệu trích xuất từ PropTech Remote MCP (OAuth 2.1 PKCE S256) qua --mcp-dir
+Kèm kéo bối cảnh OSM Overpass quanh lat/lng dự án (tuỳ chọn --skip-osm).
+
+Xuất thư mục intake chuẩn (ghi nguyên tử qua file tạm + os.replace):
+  - project.json
+  - units.json
+  - buildings.json
+  - osm_context.json
+  - intake-manifest.json
+"""
+from __future__ import annotations
+
+import argparse
+import datetime
+import json
+import math
+import os
+import re
+import socket
+import sys
+import time
+import urllib.parse
+import urllib.request
+
+DEFAULT_API_BASE = os.environ.get("PROPTECH_API_BASE", "https://api.example.com/public")
+DEFAULT_OVERPASS_URL = "https://overpass-api.de/api/interpreter"
+PII_KEYS = {"contacts", "email", "phone", "phone_number", "employee_id", "full_name", "zalo", "mobile", "sales_staff", "customer_name", "customer_phone"}
+FORBIDDEN_LIVE_KEYS = {"price", "listed_price", "unit_price", "price_vnd", "status", "available_count", "availability", "sold", "inventory"}
+
+
+def _atomic_write_json(path: str, obj: object) -> None:
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    tmp = f"{path}.tmp.{os.getpid()}"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(obj, fh, ensure_ascii=False, indent=2)
+        fh.write("\n")
+    os.replace(tmp, path)
+
+
+def normalize_unit_code(code: str | None) -> str:
+    return re.sub(r"\s+", "", str(code or "")).upper()
+
+
+def canonical_unit_key(code: str | None) -> str:
+    cleaned = re.sub(r"[^A-Z0-9]", "", normalize_unit_code(code))
+    return re.sub(r"([A-Z])0([1-9]\d{2})$", r"\1\2", cleaned)
+
+
+def scrub_sensitive_fields(obj: object) -> object:
+    if isinstance(obj, dict):
+        return {
+            k: scrub_sensitive_fields(v)
+            for k, v in obj.items()
+            if k not in PII_KEYS and k not in FORBIDDEN_LIVE_KEYS
+        }
+    if isinstance(obj, list):
+        return [scrub_sensitive_fields(v) for v in obj]
+    return obj
+
+
+def _pick_first_str(row: dict, keys: tuple[str, ...]) -> str:
+    for k in keys:
+        val = row.get(k)
+        if val is not None and str(val).strip():
+            return str(val).strip()
+    return ""
+
+
+def normalize_units(raw_units: list[dict], typology: str = "highrise") -> tuple[list[dict], list[dict]]:
+    normalized: list[dict] = []
+    dropped: list[dict] = []
+    seen_codes: set[str] = set()
+
+    for idx, raw in enumerate(raw_units):
+        if not isinstance(raw, dict):
+            dropped.append({"index": idx, "reason": "not_an_object"})
+            continue
+        code_raw = _pick_first_str(raw, ("code", "unit_code", "unitCode"))
+        unit_number_raw = _pick_first_str(raw, ("unit_number", "unitNumber", "label"))
+        code_norm = normalize_unit_code(code_raw)
+        num_norm = normalize_unit_code(unit_number_raw)
+
+        if code_norm.startswith("BH") and num_norm:
+            unit_code = num_norm
+            erp_code = code_norm
+        elif num_norm and not code_norm:
+            unit_code = num_norm
+            erp_code = ""
+        else:
+            unit_code = code_norm or num_norm
+            erp_code = code_norm if (code_norm and code_norm != unit_code) else ""
+
+        if not unit_code:
+            dropped.append({"index": idx, "reason": "missing_unit_code"})
+            continue
+
+        building = _pick_first_str(raw, ("building", "building_code", "tower", "tower_code"))
+        floor = _pick_first_str(raw, ("floor", "floor_key", "floor_code", "floor_name"))
+        axis = _pick_first_str(raw, ("axis", "axis_code", "truc"))
+        zone = _pick_first_str(raw, ("zone", "subdivision", "subdivision_code", "subdivision_slug"))
+
+        if typology == "highrise" and not (building and floor and axis):
+            dropped.append({"unit_code": unit_code, "reason": "missing_building_floor_axis"})
+            continue
+        if typology == "lowrise" and not zone:
+            dropped.append({"unit_code": unit_code, "reason": "missing_zone"})
+            continue
+        if typology == "mixed" and not (zone or (building and floor and axis)):
+            dropped.append({"unit_code": unit_code, "reason": "missing_building_floor_axis_or_zone"})
+            continue
+
+        if unit_code in seen_codes:
+            dropped.append({"unit_code": unit_code, "reason": "duplicate_unit_code"})
+            continue
+        seen_codes.add(unit_code)
+
+        entry = {
+            "unit_code": unit_code,
+            "canonical_key": canonical_unit_key(unit_code),
+            "kind": _pick_first_str(raw, ("kind", "product_type", "unitType")).lower() or ("apartment" if building else "townhouse"),
+        }
+        if erp_code:
+            entry["erp_code"] = erp_code
+        if building:
+            entry["building"] = building
+        if floor:
+            entry["floor"] = floor
+        if axis:
+            entry["axis"] = axis
+        if zone:
+            entry["zone"] = zone
+        for extra_k in ("area_sqm", "land_area", "areaSqm", "direction"):
+            if raw.get(extra_k) is not None:
+                entry[extra_k] = raw[extra_k]
+        normalized.append(entry)
+
+    return normalized, dropped
+
+
+def _http_get_json(url: str, timeout: float = 30.0) -> object:
+    for attempt in range(3):
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "proptech-3d-bundle/1.0"})
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                body = json.load(resp)
+            if isinstance(body, dict) and "data" in body and len(body) <= 2:
+                return body["data"]
+            return body
+        except Exception:
+            if attempt == 2:
+                raise
+            time.sleep(1.5 * (attempt + 1))
+    return {}
+
+
+def fetch_app_sale_public(slug: str, base_url: str = DEFAULT_API_BASE, ipv4_only: bool = True) -> dict:
+    orig_getaddrinfo = socket.getaddrinfo
+    if ipv4_only:
+        socket.getaddrinfo = lambda host, port, family=0, *a, **k: orig_getaddrinfo(host, port, socket.AF_INET, *a, **k)
+    try:
+        base = base_url.rstrip("/")
+        project = _http_get_json(f"{base}/projects/{slug}/")
+        units_all: list[dict] = []
+        page = 1
+        while True:
+            page_data = _http_get_json(f"{base}/projects/{slug}/units/?page={page}&page_size=500")
+            if isinstance(page_data, list):
+                units_all.extend(page_data)
+                break
+            if isinstance(page_data, dict):
+                units_all.extend(page_data.get("results") or [])
+                if not page_data.get("next"):
+                    break
+                page += 1
+            else:
+                break
+        buildings = []
+        try:
+            b_data = _http_get_json(f"{base}/projects/{slug}/buildings/")
+            buildings = b_data.get("results", b_data) if isinstance(b_data, dict) else (b_data or [])
+        except Exception:
+            buildings = (project.get("buildings") if isinstance(project, dict) else None) or []
+        matrices: dict[str, dict] = {}
+        for b in buildings:
+            bid = b.get("id") if isinstance(b, dict) else None
+            bcode = b.get("code") if isinstance(b, dict) else None
+            if bid is None:
+                continue
+            try:
+                m = _http_get_json(f"{base}/buildings/{bid}/floor-axis-matrix/")
+                if isinstance(m, dict) and bcode:
+                    matrices[bcode] = m
+            except Exception:
+                pass
+        map_data = {}
+        try:
+            map_data = _http_get_json(f"{base}/projects/{slug}/map/")
+        except Exception:
+            map_data = {}
+        return {
+            "project": project if isinstance(project, dict) else {},
+            "units": units_all,
+            "buildings": buildings if isinstance(buildings, list) else [],
+            "matrices": matrices,
+            "map": map_data if isinstance(map_data, dict) else {},
+        }
+    finally:
+        socket.getaddrinfo = orig_getaddrinfo
+
+
+def _ll_to_xz(lat: float, lng: float, lat0: float, lng0: float) -> list[float]:
+    x = round((lng - lng0) * 111320.0 * math.cos(math.radians(lat0)), 3)
+    z = round(-(lat - lat0) * 110574.0, 3)
+    return [x, z]
+
+
+def convert_osm_elements(elements: list[dict], lat0: float, lng0: float) -> dict:
+    buildings, roads, water, parks = [], [], [], []
+    for el in elements:
+        tags = el.get("tags") or {}
+        geom = el.get("geometry") or []
+        pts = [_ll_to_xz(float(g["lat"]), float(g["lon"]), lat0, lng0) for g in geom if "lat" in g and "lon" in g]
+        if len(pts) < 2:
+            continue
+        if tags.get("building"):
+            levels = tags.get("building:levels")
+            h = float(tags.get("height") or (float(levels) * 3.2 if levels else 12.0))
+            if len(pts) >= 3:
+                buildings.append({"polygon_m": pts, "height_m": h})
+        elif tags.get("highway"):
+            roads.append({"points_m": pts, "width_m": 10.0 if tags.get("highway") in ("primary", "secondary", "trunk") else 6.0})
+        elif tags.get("natural") == "water" or tags.get("waterway"):
+            xs, zs = [p[0] for p in pts], [p[1] for p in pts]
+            water.append({"center_m": [(min(xs) + max(xs)) / 2, (min(zs) + max(zs)) / 2], "size_m": [max(8.0, max(xs) - min(xs)), max(8.0, max(zs) - min(zs))]})
+        elif tags.get("leisure") == "park" or tags.get("landuse") in ("grass", "meadow"):
+            xs, zs = [p[0] for p in pts], [p[1] for p in pts]
+            parks.append({"center_m": [(min(xs) + max(xs)) / 2, (min(zs) + max(zs)) / 2], "size_m": [max(8.0, max(xs) - min(xs)), max(8.0, max(zs) - min(zs))]})
+    return {"buildings": buildings, "roads": roads, "water": water, "park": parks}
+
+
+def fetch_osm_overpass(lat: float, lng: float, radius_m: float = 1200.0) -> dict:
+    dlat = radius_m / 110574.0
+    dlng = radius_m / (111320.0 * max(0.2, math.cos(math.radians(lat))))
+    bbox = f"{lat - dlat:.6f},{lng - dlng:.6f},{lat + dlat:.6f},{lng + dlng:.6f}"
+    query = (
+        f"[out:json][timeout:25];("
+        f"way[building]({bbox});way[highway]({bbox});"
+        f"way[natural=water]({bbox});way[leisure=park]({bbox});"
+        f");out geom;"
+    )
+    data = urllib.parse.urlencode({"data": query}).encode("utf-8")
+    req = urllib.request.Request(DEFAULT_OVERPASS_URL, data=data, headers={"User-Agent": "proptech-3d-bundle/1.0"})
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        raw = json.load(resp)
+    return convert_osm_elements(raw.get("elements") or [], lat, lng)
+
+
+def _load_mcp_dir(mcp_dir: str) -> dict:
+    def _read(name: str, default: object) -> object:
+        p = os.path.join(mcp_dir, name)
+        if not os.path.isfile(p):
+            return default
+        with open(p, encoding="utf-8") as fh:
+            return json.load(fh)
+
+    project = _read("project.json", {})
+    units_raw = _read("units.json", [])
+    if isinstance(units_raw, dict):
+        units_raw = units_raw.get("results") or units_raw.get("items") or []
+    buildings = _read("buildings.json", [])
+    if isinstance(buildings, dict):
+        buildings = buildings.get("results") or []
+    osm_raw = _read("osm.json", _read("osm_context.json", {}))
+    map_data = _read("map.json", {})
+    return {
+        "project": project if isinstance(project, dict) else {},
+        "units": units_raw if isinstance(units_raw, list) else [],
+        "buildings": buildings if isinstance(buildings, list) else [],
+        "matrices": _read("matrices.json", {}),
+        "map": map_data if isinstance(map_data, dict) else {},
+        "osm_raw": osm_raw if isinstance(osm_raw, dict) else {},
+    }
+
+
+def run_intake(
+    slug: str,
+    out_dir: str,
+    base_url: str = DEFAULT_API_BASE,
+    mcp_dir: str | None = None,
+    skip_osm: bool = False,
+    osm_radius_m: float = 1200.0,
+    typology: str | None = None,
+) -> dict:
+    source_mode = "mcp" if mcp_dir else "public_api"
+    raw = _load_mcp_dir(mcp_dir) if mcp_dir else fetch_app_sale_public(slug, base_url=base_url)
+
+    project = scrub_sensitive_fields(raw.get("project") or {})
+    if not isinstance(project, dict):
+        project = {}
+    project.setdefault("slug", slug)
+
+    inferred_typology = typology
+    if not inferred_typology:
+        pt = str(project.get("project_type") or "").lower()
+        inferred_typology = "lowrise" if "low" in pt else ("mixed" if "mix" in pt else "highrise")
+
+    raw_units = raw.get("units") or []
+    if not raw_units and isinstance(raw.get("map"), dict):
+        raw_units = raw["map"].get("units") or []
+    norm_units, dropped_units = normalize_units(raw_units, typology=inferred_typology)
+
+    buildings_clean = scrub_sensitive_fields(raw.get("buildings") or [])
+    lat = float(project.get("latitude") or 21.0285)
+    lng = float(project.get("longitude") or 105.8542)
+
+    osm_raw = raw.get("osm_raw") or {}
+    if isinstance(osm_raw, dict) and "elements" in osm_raw:
+        osm_context = convert_osm_elements(osm_raw["elements"], lat, lng)
+    elif isinstance(osm_raw, dict) and any(k in osm_raw for k in ("buildings", "roads", "water", "park")):
+        osm_context = osm_raw
+    elif not skip_osm:
+        try:
+            osm_context = fetch_osm_overpass(lat, lng, radius_m=osm_radius_m)
+        except Exception:
+            osm_context = {"buildings": [], "roads": [], "water": [], "park": []}
+    else:
+        osm_context = {"buildings": [], "roads": [], "water": [], "park": []}
+
+    os.makedirs(out_dir, exist_ok=True)
+    _atomic_write_json(os.path.join(out_dir, "project.json"), project)
+    _atomic_write_json(os.path.join(out_dir, "units.json"), norm_units)
+    _atomic_write_json(os.path.join(out_dir, "buildings.json"), {"buildings": buildings_clean, "matrices": scrub_sensitive_fields(raw.get("matrices") or {})})
+    _atomic_write_json(os.path.join(out_dir, "osm_context.json"), osm_context)
+
+    manifest = {
+        "slug": slug,
+        "source_mode": source_mode,
+        "typology": inferred_typology,
+        "fetched_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+        "origin_geo": {"lat": lat, "lng": lng},
+        "unit_count": len(norm_units),
+        "dropped_unit_count": len(dropped_units),
+        "dropped_units": dropped_units[:50],
+        "building_count": len(buildings_clean) if isinstance(buildings_clean, list) else 0,
+        "osm_counts": {k: len(osm_context.get(k, [])) for k in ("buildings", "roads", "water", "park")},
+    }
+    _atomic_write_json(os.path.join(out_dir, "intake-manifest.json"), manifest)
+    return manifest
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("slug", help="Slug dự án trong App Sale")
+    ap.add_argument("--out", required=True, help="Thư mục đầu ra intake")
+    ap.add_argument("--base-url", default=DEFAULT_API_BASE)
+    ap.add_argument("--mcp-dir", help="Thư mục JSON đã kéo từ PropTech Remote MCP (OAuth 2.1 PKCE S256)")
+    ap.add_argument("--skip-osm", action="store_true")
+    ap.add_argument("--osm-radius-m", type=float, default=1200.0)
+    ap.add_argument("--typology", choices=["highrise", "lowrise", "mixed"])
+    args = ap.parse_args(argv)
+
+    manifest = run_intake(
+        slug=args.slug,
+        out_dir=args.out,
+        base_url=args.base_url,
+        mcp_dir=args.mcp_dir,
+        skip_osm=args.skip_osm,
+        osm_radius_m=args.osm_radius_m,
+        typology=args.typology,
+    )
+    print(json.dumps(manifest, ensure_ascii=False, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

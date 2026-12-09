@@ -1,0 +1,36 @@
+# Validation & Cross-Platform Visual Checklist
+
+Run all checks with Python 3.10+ stdlib (zero external packages):
+
+```bash
+python3 scripts/validate_bundle.py <bundle_dir> --strict --json
+python3 scripts/validate_bundle.py --zip <bundle_dir>/<slug>-bundle.zip --strict --json
+python3 scripts/validate_bundle.py --selfcheck
+python3 -m unittest discover -s tests -v
+```
+
+## 1. Automated Error & Warning Codes
+
+| Group | Codes | Meaning |
+|---|---|---|
+| EC-1 GLB Binary | `GLB_MAGIC`, `GLB_VERSION`, `GLB_LENGTH`, `GLB_CHUNK_ORDER`, `GLB_CHUNK_OVERRUN`, `GLB_JSON_CHUNK`, `GLB_JSON_PARSE`, `GLB_ASSET_VERSION` | Corrupt or non-2.0 GLB structure |
+| EC-2 Budgets | `BUDGET_TRIANGLES`, `BUDGET_BYTES`, `BUDGET_TOTAL_TRIANGLES`, `BUDGET_DRAW_CALLS`, `BUDGET_IMAGE_DIM`, `BUDGET_IMAGE_BYTES` | Exceeds `150k/50k/200k` tris, `8MB/3MB`, `50` draw calls, `2048px`, or `1.5MB` images |
+| EC-3 / EC-4 Links & Dupes | `UNIT_NODE_MISSING`, `UNIT_NODE_ORPHAN`, `UNIT_CODE_DUPLICATE`, `UNIT_NODE_REF_DUPLICATE`, `NODE_NAME_DUPLICATE`, `NODE_NAME_CHARSET` | Broken `units[]` <-> `UNIT__` links or invalid `[A-Za-z0-9_-]` node names |
+| EC-5 / OQ Forbidden Keys | `FORBIDDEN_LIVE_KEY`, `FORBIDDEN_SLICE_KEY`, `FORBIDDEN_ROUTE_KEY` | Live price/status, `slice_y_m`, or baked `polyline`/`travel_minutes` found in JSON |
+| EC-6 Extensions & Embedded | `GLB_EXTENSION_REQUIRED`, `GLB_EXTENSION_USED`, `GLB_MATERIAL_EXTENSION`, `GLB_IMAGE_MIME`, `GLB_IMAGE_EXTERNAL`, `GLB_BUFFER_EXTERNAL` | Requires `extensionsUsed=[]`, PNG/JPEG only, embedded buffers/images |
+| EC-7 Schema & Assets | `SCHEMA_VERSION_FORMAT`, `SCHEMA_VERSION_UNSUPPORTED`, `SCHEMA_INVALID`, `ASSET_PATH_ABSOLUTE`, `ASSET_FILE_MISSING`, `ASSET_SHA256_MISMATCH`, `ASSET_BYTES_MISMATCH` | Schema 1.x conformance, relative paths, SHA-256 & byte integrity |
+| F-01 / F-02 Pick & Visibility | `NODE_HIDDEN_UNSUPPORTED`, `UNIT_NODE_VISIBLE`, `UNIT_NODE_NO_MESH`, `UNIT_NODE_TRIANGLES`, `UNIT_PICK_AABB_MISSING`, `UNIT_PICK_AABB_INVALID`, `UNIT_PICK_AABB_MISMATCH` | Only `FLOOR__`/`UNIT__` hidden; `UNIT__ <= 12` tris matching `pick_aabb_m` within `0.05m` |
+| Floor-Cut & Parallax | `FLOOR_NODE_NAME`, `FLOOR_NODE_ORPHAN`, `FLOOR_NODE_PARENT`, `FLOOR_NODE_VISIBLE`, `FLOOR_BASE_MISMATCH`, `FLOOR_NO_EXTERIOR_FACADE`, `UNIT_FLOOR_PARALLAX_BOX` | `FLOOR__` must keep exterior facade + slab; highrise `UNIT__` must be flat (`<= 0.15m`, error if `> 0.60m`) |
+| Building & Context | `BLDG_NODE_MISSING`, `BLDG_SHELL_MISSING`, `BLDG_SHELL_HIDDEN`, `BLDG_SHELL_NO_FACADE`, `ZONE_NODE_MISSING`, `CONTEXT_NODE_PREFIX`, `CONTEXT_NODE_FORBIDDEN_PREFIX` | `BLDG__*__SHELL` requires facade texture in production; `context.glb` only `CONTEXT__*` |
+| Map Base & Ground | `MAP_BASE_ORIGIN_OUTSIDE_PARCEL`, `MAP_BASE_CAMERA_TOO_FAR`, `MAP_BASE_GROUND_NODE_MISSING`, `MAP_BASE_GROUND_CORNERS_MISMATCH`, `GROUND_IMAGE_BORDER_TEXT` | Parcel contains `origin_geo`, camera `<= 2km`, ground corners `<= 0.5m`, border white `<= 2%` |
+| CMS ZIP Security | `ZIP_MISSING`, `ZIP_EMPTY`, `ZIP_BAD_ARCHIVE`, `ZIP_TOO_LARGE`, `ZIP_SYMLINK`, `ZIP_UNSAFE_PATH`, `ZIP_INVALID_EXTENSION`, `ZIP_MISSING_FILES` | 1:1 parity with `app-sale/backend` `map3d_bundle_validation.py` |
+
+Warnings (fail under `--strict`): `GROUND_IMAGE_UNCHECKED`, `ASSET_FILE_MISSING_SOFT`, `CONTEXT_FILE_UNDECLARED`, `NODE_UNNAMED`, `LOCALHOST_STRING`, `FLOOR_BASE_MISMATCH`, thin `FLOOR_NO_EXTERIOR_FACADE`, `0.15-0.60m` `UNIT_FLOOR_PARALLAX_BOX`.
+
+## 2. Visual Verification Checklist (macOS Metal / Linux iGPU)
+
+1. Open in real browser (`squad-browser --role 3d` on macOS Metal GPU or Playwright Chromium on Linux Intel iGPU) at `1600x900` and mobile `390x844`.
+2. Verify 3 lighting modes (`Ban ngày`, `Chiều vàng`, `Lên đèn`): sky gradient matches horizon fog, zero daytime green fog in night mode, clouds/moon/stars visible, night emissives glow.
+3. Highrise 3-step flow: tower label -> focus camera -> cut floor (`BLDG__*__SHELL` hides, `FLOOR__1..N` keep exterior facade + rim + floorplan top, flat `UNIT__` plate aligns 0-parallax with CAD walls) -> unit card -> view from unit -> return.
+4. Lowrise flow: zone focus -> lot click -> grid highlight + unit card.
+5. Controls & live data: compass North (`-Z`), 3D/2D (`pitch 0`), auto-rotate, collapse pin, toggle `CONTEXT__buildings`, live API `/map/` colors (unmatched units grey `Chưa mở bán`), `quality=low` skips `context.glb` and shadows, 0 console/page errors, 0 idle frames.

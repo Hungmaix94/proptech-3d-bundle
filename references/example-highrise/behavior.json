@@ -1,0 +1,1653 @@
+{
+  "schema_version": "1.0",
+  "project_ref": {
+    "slug": "example-highrise",
+    "name": "Ví dụ Khu căn hộ cao tầng",
+    "developer": "Chủ đầu tư mẫu"
+  },
+  "origin_geo": {
+    "lat": 21.0285,
+    "lng": 105.8542,
+    "timezone": "Asia/Ho_Chi_Minh"
+  },
+  "assets": {
+    "project": {
+      "path": "project.glb",
+      "sha256": "6ae0ddc6623d83a192c831b8feb9f3c27b1148ae68fc2363570a2290734b4a35",
+      "bytes": 197836,
+      "triangles": 1956
+    },
+    "context": {
+      "path": "context.glb",
+      "sha256": "64c02fc9adf7ed7295f82f67487a6e7aa49edaf846129f6b86d9c615d89f39a1",
+      "bytes": 27296,
+      "triangles": 336
+    },
+    "ground": {
+      "map": null,
+      "satellite": null
+    }
+  },
+  "camera": {
+    "initial": {
+      "position_m": [
+        0,
+        170,
+        250
+      ],
+      "target_m": [
+        0,
+        0,
+        0
+      ],
+      "fov_deg": 45,
+      "pitch_deg": 55.8,
+      "bearing_deg": 0.0,
+      "duration_ms": 0
+    },
+    "constraints": {
+      "min_pitch_deg": 10,
+      "max_pitch_deg": 80,
+      "min_distance_m": 25,
+      "max_distance_m": 1800,
+      "bounds_m": {
+        "min_x": -160,
+        "max_x": 160,
+        "min_z": -140,
+        "max_z": 140
+      }
+    },
+    "north_bearing_deg": 0,
+    "auto_rotate": {
+      "enabled_default": false,
+      "deg_per_s": 4,
+      "center_m": [
+        0,
+        20,
+        0
+      ]
+    },
+    "collapse_distance_m": 1400,
+    "collapse_pin_m": [
+      0,
+      40,
+      0
+    ],
+    "mode_2d_pitch_deg": 0
+  },
+  "typology": "highrise",
+  "buildings": [
+    {
+      "key": "TA",
+      "label": "Toà A",
+      "node": "BLDG__TA",
+      "floors": [
+        {
+          "key": "F01",
+          "label": "Tầng 1",
+          "node": "FLOOR__TA__F01",
+          "base_m": 0.0,
+          "height_m": 3.3
+        },
+        {
+          "key": "F02",
+          "label": "Tầng 2",
+          "node": "FLOOR__TA__F02",
+          "base_m": 3.3,
+          "height_m": 3.3
+        },
+        {
+          "key": "F03",
+          "label": "Tầng 3",
+          "node": "FLOOR__TA__F03",
+          "base_m": 6.6,
+          "height_m": 3.3
+        },
+        {
+          "key": "F04",
+          "label": "Tầng 4",
+          "node": "FLOOR__TA__F04",
+          "base_m": 9.9,
+          "height_m": 3.3
+        },
+        {
+          "key": "F05",
+          "label": "Tầng 5",
+          "node": "FLOOR__TA__F05",
+          "base_m": 13.2,
+          "height_m": 3.3
+        },
+        {
+          "key": "F06",
+          "label": "Tầng 6",
+          "node": "FLOOR__TA__F06",
+          "base_m": 16.5,
+          "height_m": 3.3
+        }
+      ],
+      "axes": [
+        {
+          "key": "AX01",
+          "label": "Trục 01 (Đông Bắc)",
+          "view_anchor": {
+            "anchor_xz_m": [
+              -26.5,
+              -13.5
+            ],
+            "look_direction_deg": 45,
+            "eye_height_m": 1.6,
+            "fov_deg": 70,
+            "pitch_range_deg": [
+              -35,
+              25
+            ]
+          }
+        },
+        {
+          "key": "AX02",
+          "label": "Trục 02 (Đông Nam)",
+          "view_anchor": {
+            "anchor_xz_m": [
+              -26.5,
+              13.5
+            ],
+            "look_direction_deg": 135,
+            "eye_height_m": 1.6,
+            "fov_deg": 70,
+            "pitch_range_deg": [
+              -35,
+              25
+            ]
+          }
+        },
+        {
+          "key": "AX03",
+          "label": "Trục 03 (Tây Nam)",
+          "view_anchor": {
+            "anchor_xz_m": [
+              -53.5,
+              13.5
+            ],
+            "look_direction_deg": 225,
+            "eye_height_m": 1.6,
+            "fov_deg": 70,
+            "pitch_range_deg": [
+              -35,
+              25
+            ]
+          }
+        },
+        {
+          "key": "AX04",
+          "label": "Trục 04 (Tây Bắc)",
+          "view_anchor": {
+            "anchor_xz_m": [
+              -53.5,
+              -13.5
+            ],
+            "look_direction_deg": 315,
+            "eye_height_m": 1.6,
+            "fov_deg": 70,
+            "pitch_range_deg": [
+              -35,
+              25
+            ]
+          }
+        }
+      ],
+      "focus_camera": {
+        "position_m": [
+          -40.0,
+          90,
+          150
+        ],
+        "target_m": [
+          -40.0,
+          9.899999999999999,
+          0
+        ],
+        "fov_deg": 45,
+        "pitch_deg": 61.9,
+        "bearing_deg": 0.0,
+        "duration_ms": 1200
+      },
+      "label_anchor_m": [
+        -40.0,
+        22.8,
+        0.0
+      ]
+    },
+    {
+      "key": "TB",
+      "label": "Toà B",
+      "node": "BLDG__TB",
+      "floors": [
+        {
+          "key": "F01",
+          "label": "Tầng 1",
+          "node": "FLOOR__TB__F01",
+          "base_m": 0.0,
+          "height_m": 3.3
+        },
+        {
+          "key": "F02",
+          "label": "Tầng 2",
+          "node": "FLOOR__TB__F02",
+          "base_m": 3.3,
+          "height_m": 3.3
+        },
+        {
+          "key": "F03",
+          "label": "Tầng 3",
+          "node": "FLOOR__TB__F03",
+          "base_m": 6.6,
+          "height_m": 3.3
+        },
+        {
+          "key": "F04",
+          "label": "Tầng 4",
+          "node": "FLOOR__TB__F04",
+          "base_m": 9.9,
+          "height_m": 3.3
+        },
+        {
+          "key": "F05",
+          "label": "Tầng 5",
+          "node": "FLOOR__TB__F05",
+          "base_m": 13.2,
+          "height_m": 3.3
+        },
+        {
+          "key": "F06",
+          "label": "Tầng 6",
+          "node": "FLOOR__TB__F06",
+          "base_m": 16.5,
+          "height_m": 3.3
+        }
+      ],
+      "axes": [
+        {
+          "key": "AX01",
+          "label": "Trục 01 (Đông Bắc)",
+          "view_anchor": {
+            "anchor_xz_m": [
+              53.5,
+              -13.5
+            ],
+            "look_direction_deg": 45,
+            "eye_height_m": 1.6,
+            "fov_deg": 70,
+            "pitch_range_deg": [
+              -35,
+              25
+            ]
+          }
+        },
+        {
+          "key": "AX02",
+          "label": "Trục 02 (Đông Nam)",
+          "view_anchor": {
+            "anchor_xz_m": [
+              53.5,
+              13.5
+            ],
+            "look_direction_deg": 135,
+            "eye_height_m": 1.6,
+            "fov_deg": 70,
+            "pitch_range_deg": [
+              -35,
+              25
+            ]
+          }
+        },
+        {
+          "key": "AX03",
+          "label": "Trục 03 (Tây Nam)",
+          "view_anchor": {
+            "anchor_xz_m": [
+              26.5,
+              13.5
+            ],
+            "look_direction_deg": 225,
+            "eye_height_m": 1.6,
+            "fov_deg": 70,
+            "pitch_range_deg": [
+              -35,
+              25
+            ]
+          }
+        },
+        {
+          "key": "AX04",
+          "label": "Trục 04 (Tây Bắc)",
+          "view_anchor": {
+            "anchor_xz_m": [
+              26.5,
+              -13.5
+            ],
+            "look_direction_deg": 315,
+            "eye_height_m": 1.6,
+            "fov_deg": 70,
+            "pitch_range_deg": [
+              -35,
+              25
+            ]
+          }
+        }
+      ],
+      "focus_camera": {
+        "position_m": [
+          40.0,
+          90,
+          150
+        ],
+        "target_m": [
+          40.0,
+          9.899999999999999,
+          0
+        ],
+        "fov_deg": 45,
+        "pitch_deg": 61.9,
+        "bearing_deg": 0.0,
+        "duration_ms": 1200
+      },
+      "label_anchor_m": [
+        40.0,
+        22.8,
+        0.0
+      ]
+    }
+  ],
+  "units": [
+    {
+      "unit_code": "TA-01-01",
+      "node": "UNIT__TA-01-01",
+      "kind": "apartment",
+      "building": "TA",
+      "floor": "F01",
+      "axis": "AX01",
+      "pick_aabb_m": [
+        [
+          -38.5,
+          3.13,
+          -13.5
+        ],
+        [
+          -26.5,
+          3.21,
+          -1.5
+        ]
+      ],
+      "vr360_path": null,
+      "view_override": {
+        "eye_m": [
+          -26.5,
+          1.6,
+          -13.5
+        ],
+        "look_direction_deg": 40,
+        "fov_deg": 75
+      }
+    },
+    {
+      "unit_code": "TA-01-02",
+      "node": "UNIT__TA-01-02",
+      "kind": "apartment",
+      "building": "TA",
+      "floor": "F01",
+      "axis": "AX02",
+      "pick_aabb_m": [
+        [
+          -38.5,
+          3.13,
+          1.5
+        ],
+        [
+          -26.5,
+          3.21,
+          13.5
+        ]
+      ],
+      "vr360_path": null
+    },
+    {
+      "unit_code": "TA-01-03",
+      "node": "UNIT__TA-01-03",
+      "kind": "apartment",
+      "building": "TA",
+      "floor": "F01",
+      "axis": "AX03",
+      "pick_aabb_m": [
+        [
+          -53.5,
+          3.13,
+          1.5
+        ],
+        [
+          -41.5,
+          3.21,
+          13.5
+        ]
+      ],
+      "vr360_path": null
+    },
+    {
+      "unit_code": "TA-01-04",
+      "node": "UNIT__TA-01-04",
+      "kind": "apartment",
+      "building": "TA",
+      "floor": "F01",
+      "axis": "AX04",
+      "pick_aabb_m": [
+        [
+          -53.5,
+          3.13,
+          -13.5
+        ],
+        [
+          -41.5,
+          3.21,
+          -1.5
+        ]
+      ],
+      "vr360_path": null
+    },
+    {
+      "unit_code": "TA-02-01",
+      "node": "UNIT__TA-02-01",
+      "kind": "apartment",
+      "building": "TA",
+      "floor": "F02",
+      "axis": "AX01",
+      "pick_aabb_m": [
+        [
+          -38.5,
+          6.43,
+          -13.5
+        ],
+        [
+          -26.5,
+          6.51,
+          -1.5
+        ]
+      ],
+      "vr360_path": null
+    },
+    {
+      "unit_code": "TA-02-02",
+      "node": "UNIT__TA-02-02",
+      "kind": "apartment",
+      "building": "TA",
+      "floor": "F02",
+      "axis": "AX02",
+      "pick_aabb_m": [
+        [
+          -38.5,
+          6.43,
+          1.5
+        ],
+        [
+          -26.5,
+          6.51,
+          13.5
+        ]
+      ],
+      "vr360_path": null
+    },
+    {
+      "unit_code": "TA-02-03",
+      "node": "UNIT__TA-02-03",
+      "kind": "apartment",
+      "building": "TA",
+      "floor": "F02",
+      "axis": "AX03",
+      "pick_aabb_m": [
+        [
+          -53.5,
+          6.43,
+          1.5
+        ],
+        [
+          -41.5,
+          6.51,
+          13.5
+        ]
+      ],
+      "vr360_path": null
+    },
+    {
+      "unit_code": "TA-02-04",
+      "node": "UNIT__TA-02-04",
+      "kind": "apartment",
+      "building": "TA",
+      "floor": "F02",
+      "axis": "AX04",
+      "pick_aabb_m": [
+        [
+          -53.5,
+          6.43,
+          -13.5
+        ],
+        [
+          -41.5,
+          6.51,
+          -1.5
+        ]
+      ],
+      "vr360_path": null
+    },
+    {
+      "unit_code": "TA-03-01",
+      "node": "UNIT__TA-03-01",
+      "kind": "apartment",
+      "building": "TA",
+      "floor": "F03",
+      "axis": "AX01",
+      "pick_aabb_m": [
+        [
+          -38.5,
+          9.73,
+          -13.5
+        ],
+        [
+          -26.5,
+          9.81,
+          -1.5
+        ]
+      ],
+      "vr360_path": null
+    },
+    {
+      "unit_code": "TA-03-02",
+      "node": "UNIT__TA-03-02",
+      "kind": "apartment",
+      "building": "TA",
+      "floor": "F03",
+      "axis": "AX02",
+      "pick_aabb_m": [
+        [
+          -38.5,
+          9.73,
+          1.5
+        ],
+        [
+          -26.5,
+          9.81,
+          13.5
+        ]
+      ],
+      "vr360_path": null
+    },
+    {
+      "unit_code": "TA-03-03",
+      "node": "UNIT__TA-03-03",
+      "kind": "apartment",
+      "building": "TA",
+      "floor": "F03",
+      "axis": "AX03",
+      "pick_aabb_m": [
+        [
+          -53.5,
+          9.73,
+          1.5
+        ],
+        [
+          -41.5,
+          9.81,
+          13.5
+        ]
+      ],
+      "vr360_path": null
+    },
+    {
+      "unit_code": "TA-03-04",
+      "node": "UNIT__TA-03-04",
+      "kind": "apartment",
+      "building": "TA",
+      "floor": "F03",
+      "axis": "AX04",
+      "pick_aabb_m": [
+        [
+          -53.5,
+          9.73,
+          -13.5
+        ],
+        [
+          -41.5,
+          9.81,
+          -1.5
+        ]
+      ],
+      "vr360_path": null
+    },
+    {
+      "unit_code": "TA-04-01",
+      "node": "UNIT__TA-04-01",
+      "kind": "apartment",
+      "building": "TA",
+      "floor": "F04",
+      "axis": "AX01",
+      "pick_aabb_m": [
+        [
+          -38.5,
+          13.03,
+          -13.5
+        ],
+        [
+          -26.5,
+          13.11,
+          -1.5
+        ]
+      ],
+      "vr360_path": null
+    },
+    {
+      "unit_code": "TA-04-02",
+      "node": "UNIT__TA-04-02",
+      "kind": "apartment",
+      "building": "TA",
+      "floor": "F04",
+      "axis": "AX02",
+      "pick_aabb_m": [
+        [
+          -38.5,
+          13.03,
+          1.5
+        ],
+        [
+          -26.5,
+          13.11,
+          13.5
+        ]
+      ],
+      "vr360_path": null
+    },
+    {
+      "unit_code": "TA-04-03",
+      "node": "UNIT__TA-04-03",
+      "kind": "apartment",
+      "building": "TA",
+      "floor": "F04",
+      "axis": "AX03",
+      "pick_aabb_m": [
+        [
+          -53.5,
+          13.03,
+          1.5
+        ],
+        [
+          -41.5,
+          13.11,
+          13.5
+        ]
+      ],
+      "vr360_path": null
+    },
+    {
+      "unit_code": "TA-04-04",
+      "node": "UNIT__TA-04-04",
+      "kind": "apartment",
+      "building": "TA",
+      "floor": "F04",
+      "axis": "AX04",
+      "pick_aabb_m": [
+        [
+          -53.5,
+          13.03,
+          -13.5
+        ],
+        [
+          -41.5,
+          13.11,
+          -1.5
+        ]
+      ],
+      "vr360_path": null
+    },
+    {
+      "unit_code": "TA-05-01",
+      "node": "UNIT__TA-05-01",
+      "kind": "apartment",
+      "building": "TA",
+      "floor": "F05",
+      "axis": "AX01",
+      "pick_aabb_m": [
+        [
+          -38.5,
+          16.33,
+          -13.5
+        ],
+        [
+          -26.5,
+          16.41,
+          -1.5
+        ]
+      ],
+      "vr360_path": null
+    },
+    {
+      "unit_code": "TA-05-02",
+      "node": "UNIT__TA-05-02",
+      "kind": "apartment",
+      "building": "TA",
+      "floor": "F05",
+      "axis": "AX02",
+      "pick_aabb_m": [
+        [
+          -38.5,
+          16.33,
+          1.5
+        ],
+        [
+          -26.5,
+          16.41,
+          13.5
+        ]
+      ],
+      "vr360_path": null
+    },
+    {
+      "unit_code": "TA-05-03",
+      "node": "UNIT__TA-05-03",
+      "kind": "apartment",
+      "building": "TA",
+      "floor": "F05",
+      "axis": "AX03",
+      "pick_aabb_m": [
+        [
+          -53.5,
+          16.33,
+          1.5
+        ],
+        [
+          -41.5,
+          16.41,
+          13.5
+        ]
+      ],
+      "vr360_path": null
+    },
+    {
+      "unit_code": "TA-05-04",
+      "node": "UNIT__TA-05-04",
+      "kind": "apartment",
+      "building": "TA",
+      "floor": "F05",
+      "axis": "AX04",
+      "pick_aabb_m": [
+        [
+          -53.5,
+          16.33,
+          -13.5
+        ],
+        [
+          -41.5,
+          16.41,
+          -1.5
+        ]
+      ],
+      "vr360_path": null
+    },
+    {
+      "unit_code": "TA-06-01",
+      "node": "UNIT__TA-06-01",
+      "kind": "apartment",
+      "building": "TA",
+      "floor": "F06",
+      "axis": "AX01",
+      "pick_aabb_m": [
+        [
+          -38.5,
+          19.63,
+          -13.5
+        ],
+        [
+          -26.5,
+          19.71,
+          -1.5
+        ]
+      ],
+      "vr360_path": null
+    },
+    {
+      "unit_code": "TA-06-02",
+      "node": "UNIT__TA-06-02",
+      "kind": "apartment",
+      "building": "TA",
+      "floor": "F06",
+      "axis": "AX02",
+      "pick_aabb_m": [
+        [
+          -38.5,
+          19.63,
+          1.5
+        ],
+        [
+          -26.5,
+          19.71,
+          13.5
+        ]
+      ],
+      "vr360_path": null
+    },
+    {
+      "unit_code": "TA-06-03",
+      "node": "UNIT__TA-06-03",
+      "kind": "apartment",
+      "building": "TA",
+      "floor": "F06",
+      "axis": "AX03",
+      "pick_aabb_m": [
+        [
+          -53.5,
+          19.63,
+          1.5
+        ],
+        [
+          -41.5,
+          19.71,
+          13.5
+        ]
+      ],
+      "vr360_path": null
+    },
+    {
+      "unit_code": "TA-06-04",
+      "node": "UNIT__TA-06-04",
+      "kind": "apartment",
+      "building": "TA",
+      "floor": "F06",
+      "axis": "AX04",
+      "pick_aabb_m": [
+        [
+          -53.5,
+          19.63,
+          -13.5
+        ],
+        [
+          -41.5,
+          19.71,
+          -1.5
+        ]
+      ],
+      "vr360_path": null
+    },
+    {
+      "unit_code": "TB-01-01",
+      "node": "UNIT__TB-01-01",
+      "kind": "apartment",
+      "building": "TB",
+      "floor": "F01",
+      "axis": "AX01",
+      "pick_aabb_m": [
+        [
+          41.5,
+          3.13,
+          -13.5
+        ],
+        [
+          53.5,
+          3.21,
+          -1.5
+        ]
+      ],
+      "vr360_path": null
+    },
+    {
+      "unit_code": "TB-01-02",
+      "node": "UNIT__TB-01-02",
+      "kind": "apartment",
+      "building": "TB",
+      "floor": "F01",
+      "axis": "AX02",
+      "pick_aabb_m": [
+        [
+          41.5,
+          3.13,
+          1.5
+        ],
+        [
+          53.5,
+          3.21,
+          13.5
+        ]
+      ],
+      "vr360_path": null
+    },
+    {
+      "unit_code": "TB-01-03",
+      "node": "UNIT__TB-01-03",
+      "kind": "apartment",
+      "building": "TB",
+      "floor": "F01",
+      "axis": "AX03",
+      "pick_aabb_m": [
+        [
+          26.5,
+          3.13,
+          1.5
+        ],
+        [
+          38.5,
+          3.21,
+          13.5
+        ]
+      ],
+      "vr360_path": null
+    },
+    {
+      "unit_code": "TB-01-04",
+      "node": "UNIT__TB-01-04",
+      "kind": "apartment",
+      "building": "TB",
+      "floor": "F01",
+      "axis": "AX04",
+      "pick_aabb_m": [
+        [
+          26.5,
+          3.13,
+          -13.5
+        ],
+        [
+          38.5,
+          3.21,
+          -1.5
+        ]
+      ],
+      "vr360_path": null
+    },
+    {
+      "unit_code": "TB-02-01",
+      "node": "UNIT__TB-02-01",
+      "kind": "apartment",
+      "building": "TB",
+      "floor": "F02",
+      "axis": "AX01",
+      "pick_aabb_m": [
+        [
+          41.5,
+          6.43,
+          -13.5
+        ],
+        [
+          53.5,
+          6.51,
+          -1.5
+        ]
+      ],
+      "vr360_path": null
+    },
+    {
+      "unit_code": "TB-02-02",
+      "node": "UNIT__TB-02-02",
+      "kind": "apartment",
+      "building": "TB",
+      "floor": "F02",
+      "axis": "AX02",
+      "pick_aabb_m": [
+        [
+          41.5,
+          6.43,
+          1.5
+        ],
+        [
+          53.5,
+          6.51,
+          13.5
+        ]
+      ],
+      "vr360_path": null
+    },
+    {
+      "unit_code": "TB-02-03",
+      "node": "UNIT__TB-02-03",
+      "kind": "apartment",
+      "building": "TB",
+      "floor": "F02",
+      "axis": "AX03",
+      "pick_aabb_m": [
+        [
+          26.5,
+          6.43,
+          1.5
+        ],
+        [
+          38.5,
+          6.51,
+          13.5
+        ]
+      ],
+      "vr360_path": null
+    },
+    {
+      "unit_code": "TB-02-04",
+      "node": "UNIT__TB-02-04",
+      "kind": "apartment",
+      "building": "TB",
+      "floor": "F02",
+      "axis": "AX04",
+      "pick_aabb_m": [
+        [
+          26.5,
+          6.43,
+          -13.5
+        ],
+        [
+          38.5,
+          6.51,
+          -1.5
+        ]
+      ],
+      "vr360_path": null
+    },
+    {
+      "unit_code": "TB-03-01",
+      "node": "UNIT__TB-03-01",
+      "kind": "apartment",
+      "building": "TB",
+      "floor": "F03",
+      "axis": "AX01",
+      "pick_aabb_m": [
+        [
+          41.5,
+          9.73,
+          -13.5
+        ],
+        [
+          53.5,
+          9.81,
+          -1.5
+        ]
+      ],
+      "vr360_path": null
+    },
+    {
+      "unit_code": "TB-03-02",
+      "node": "UNIT__TB-03-02",
+      "kind": "apartment",
+      "building": "TB",
+      "floor": "F03",
+      "axis": "AX02",
+      "pick_aabb_m": [
+        [
+          41.5,
+          9.73,
+          1.5
+        ],
+        [
+          53.5,
+          9.81,
+          13.5
+        ]
+      ],
+      "vr360_path": null
+    },
+    {
+      "unit_code": "TB-03-03",
+      "node": "UNIT__TB-03-03",
+      "kind": "apartment",
+      "building": "TB",
+      "floor": "F03",
+      "axis": "AX03",
+      "pick_aabb_m": [
+        [
+          26.5,
+          9.73,
+          1.5
+        ],
+        [
+          38.5,
+          9.81,
+          13.5
+        ]
+      ],
+      "vr360_path": null
+    },
+    {
+      "unit_code": "TB-03-04",
+      "node": "UNIT__TB-03-04",
+      "kind": "apartment",
+      "building": "TB",
+      "floor": "F03",
+      "axis": "AX04",
+      "pick_aabb_m": [
+        [
+          26.5,
+          9.73,
+          -13.5
+        ],
+        [
+          38.5,
+          9.81,
+          -1.5
+        ]
+      ],
+      "vr360_path": null
+    },
+    {
+      "unit_code": "TB-04-01",
+      "node": "UNIT__TB-04-01",
+      "kind": "apartment",
+      "building": "TB",
+      "floor": "F04",
+      "axis": "AX01",
+      "pick_aabb_m": [
+        [
+          41.5,
+          13.03,
+          -13.5
+        ],
+        [
+          53.5,
+          13.11,
+          -1.5
+        ]
+      ],
+      "vr360_path": null
+    },
+    {
+      "unit_code": "TB-04-02",
+      "node": "UNIT__TB-04-02",
+      "kind": "apartment",
+      "building": "TB",
+      "floor": "F04",
+      "axis": "AX02",
+      "pick_aabb_m": [
+        [
+          41.5,
+          13.03,
+          1.5
+        ],
+        [
+          53.5,
+          13.11,
+          13.5
+        ]
+      ],
+      "vr360_path": null
+    },
+    {
+      "unit_code": "TB-04-03",
+      "node": "UNIT__TB-04-03",
+      "kind": "apartment",
+      "building": "TB",
+      "floor": "F04",
+      "axis": "AX03",
+      "pick_aabb_m": [
+        [
+          26.5,
+          13.03,
+          1.5
+        ],
+        [
+          38.5,
+          13.11,
+          13.5
+        ]
+      ],
+      "vr360_path": null
+    },
+    {
+      "unit_code": "TB-04-04",
+      "node": "UNIT__TB-04-04",
+      "kind": "apartment",
+      "building": "TB",
+      "floor": "F04",
+      "axis": "AX04",
+      "pick_aabb_m": [
+        [
+          26.5,
+          13.03,
+          -13.5
+        ],
+        [
+          38.5,
+          13.11,
+          -1.5
+        ]
+      ],
+      "vr360_path": null
+    },
+    {
+      "unit_code": "TB-05-01",
+      "node": "UNIT__TB-05-01",
+      "kind": "apartment",
+      "building": "TB",
+      "floor": "F05",
+      "axis": "AX01",
+      "pick_aabb_m": [
+        [
+          41.5,
+          16.33,
+          -13.5
+        ],
+        [
+          53.5,
+          16.41,
+          -1.5
+        ]
+      ],
+      "vr360_path": null
+    },
+    {
+      "unit_code": "TB-05-02",
+      "node": "UNIT__TB-05-02",
+      "kind": "apartment",
+      "building": "TB",
+      "floor": "F05",
+      "axis": "AX02",
+      "pick_aabb_m": [
+        [
+          41.5,
+          16.33,
+          1.5
+        ],
+        [
+          53.5,
+          16.41,
+          13.5
+        ]
+      ],
+      "vr360_path": null
+    },
+    {
+      "unit_code": "TB-05-03",
+      "node": "UNIT__TB-05-03",
+      "kind": "apartment",
+      "building": "TB",
+      "floor": "F05",
+      "axis": "AX03",
+      "pick_aabb_m": [
+        [
+          26.5,
+          16.33,
+          1.5
+        ],
+        [
+          38.5,
+          16.41,
+          13.5
+        ]
+      ],
+      "vr360_path": null
+    },
+    {
+      "unit_code": "TB-05-04",
+      "node": "UNIT__TB-05-04",
+      "kind": "apartment",
+      "building": "TB",
+      "floor": "F05",
+      "axis": "AX04",
+      "pick_aabb_m": [
+        [
+          26.5,
+          16.33,
+          -13.5
+        ],
+        [
+          38.5,
+          16.41,
+          -1.5
+        ]
+      ],
+      "vr360_path": null
+    },
+    {
+      "unit_code": "TB-06-01",
+      "node": "UNIT__TB-06-01",
+      "kind": "apartment",
+      "building": "TB",
+      "floor": "F06",
+      "axis": "AX01",
+      "pick_aabb_m": [
+        [
+          41.5,
+          19.63,
+          -13.5
+        ],
+        [
+          53.5,
+          19.71,
+          -1.5
+        ]
+      ],
+      "vr360_path": null
+    },
+    {
+      "unit_code": "TB-06-02",
+      "node": "UNIT__TB-06-02",
+      "kind": "apartment",
+      "building": "TB",
+      "floor": "F06",
+      "axis": "AX02",
+      "pick_aabb_m": [
+        [
+          41.5,
+          19.63,
+          1.5
+        ],
+        [
+          53.5,
+          19.71,
+          13.5
+        ]
+      ],
+      "vr360_path": null
+    },
+    {
+      "unit_code": "TB-06-03",
+      "node": "UNIT__TB-06-03",
+      "kind": "apartment",
+      "building": "TB",
+      "floor": "F06",
+      "axis": "AX03",
+      "pick_aabb_m": [
+        [
+          26.5,
+          19.63,
+          1.5
+        ],
+        [
+          38.5,
+          19.71,
+          13.5
+        ]
+      ],
+      "vr360_path": null
+    },
+    {
+      "unit_code": "TB-06-04",
+      "node": "UNIT__TB-06-04",
+      "kind": "apartment",
+      "building": "TB",
+      "floor": "F06",
+      "axis": "AX04",
+      "pick_aabb_m": [
+        [
+          26.5,
+          19.63,
+          -13.5
+        ],
+        [
+          38.5,
+          19.71,
+          -1.5
+        ]
+      ],
+      "vr360_path": null
+    }
+  ],
+  "sun": {
+    "modes": [
+      "realtime",
+      "day",
+      "night"
+    ],
+    "default_mode": "day",
+    "playback_speed": 0.5,
+    "season_presets": [
+      {
+        "key": "today",
+        "label": "Hôm nay",
+        "month": null,
+        "day": null
+      },
+      {
+        "key": "summer",
+        "label": "Hè 21/6",
+        "month": 6,
+        "day": 21
+      },
+      {
+        "key": "winter",
+        "label": "Đông 21/12",
+        "month": 12,
+        "day": 21
+      }
+    ],
+    "sun_arc": {
+      "enabled_default": false,
+      "hour_marks": [
+        6,
+        9,
+        12,
+        15,
+        18
+      ],
+      "radius_m": 320
+    }
+  },
+  "amenities": {
+    "camera": {
+      "position_m": [
+        0,
+        230,
+        70
+      ],
+      "target_m": [
+        0,
+        0,
+        0
+      ],
+      "fov_deg": 45,
+      "pitch_deg": 16.9,
+      "bearing_deg": 0.0,
+      "duration_ms": 1200
+    },
+    "items": [
+      {
+        "key": "pool",
+        "label": "Bể bơi vô cực",
+        "position_m": [
+          0,
+          1,
+          60
+        ],
+        "order": 1,
+        "priority": 1,
+        "icon": "pool",
+        "description": "Bể bơi 50 m giữa hai toà"
+      },
+      {
+        "key": "kids",
+        "label": "Khu vui chơi trẻ em",
+        "position_m": [
+          -70,
+          1,
+          70
+        ],
+        "order": 2,
+        "priority": 2,
+        "icon": "playground"
+      },
+      {
+        "key": "gym",
+        "label": "Phòng gym & clubhouse",
+        "position_m": [
+          70,
+          1,
+          70
+        ],
+        "order": 3,
+        "priority": 2,
+        "icon": "gym"
+      },
+      {
+        "key": "park",
+        "label": "Công viên nội khu",
+        "position_m": [
+          0,
+          1,
+          -80
+        ],
+        "order": 4,
+        "priority": 3,
+        "icon": "park"
+      }
+    ]
+  },
+  "connectivity": {
+    "camera": {
+      "position_m": [
+        0,
+        6000,
+        4000
+      ],
+      "target_m": [
+        0,
+        0,
+        0
+      ],
+      "fov_deg": 50,
+      "pitch_deg": 33.7,
+      "bearing_deg": 0.0,
+      "duration_ms": 2000
+    },
+    "rings_km": [
+      1,
+      3,
+      5,
+      10
+    ],
+    "travel_modes": [
+      "car",
+      "motorbike",
+      "walk"
+    ],
+    "groups": [
+      {
+        "key": "transport",
+        "label": "Giao thông",
+        "points": [
+          {
+            "key": "metro-1",
+            "label": "Ga Metro số 1",
+            "lat": 21.0405,
+            "lng": 105.85820000000001,
+            "priority": 1,
+            "highlight": true
+          },
+          {
+            "key": "ring-road",
+            "label": "Đường vành đai",
+            "lat": 21.0085,
+            "lng": 105.8692,
+            "priority": 2
+          }
+        ]
+      },
+      {
+        "key": "shopping",
+        "label": "Mua sắm",
+        "points": [
+          {
+            "key": "mall-a",
+            "label": "Trung tâm thương mại",
+            "lat": 21.0345,
+            "lng": 105.8452,
+            "priority": 2
+          }
+        ]
+      },
+      {
+        "key": "education",
+        "label": "Giáo dục",
+        "points": [
+          {
+            "key": "school-1",
+            "label": "Trường liên cấp",
+            "lat": 21.0245,
+            "lng": 105.8602,
+            "priority": 1
+          }
+        ]
+      },
+      {
+        "key": "health",
+        "label": "Y tế",
+        "points": [
+          {
+            "key": "hospital-1",
+            "label": "Bệnh viện đa khoa",
+            "lat": 21.0465,
+            "lng": 105.83420000000001,
+            "priority": 3
+          }
+        ]
+      },
+      {
+        "key": "landmark",
+        "label": "Danh thắng",
+        "points": [
+          {
+            "key": "lake-1",
+            "label": "Hồ công viên",
+            "lat": 20.9985,
+            "lng": 105.8442,
+            "priority": 2
+          }
+        ]
+      }
+    ],
+    "tour": {
+      "enabled": true,
+      "order": [
+        "metro-1",
+        "mall-a",
+        "school-1",
+        "lake-1"
+      ],
+      "dwell_s": 4
+    }
+  },
+  "quality_tiers": {
+    "high": {
+      "load_context": true,
+      "shadows": true,
+      "max_pixel_ratio": 2,
+      "antialias": true,
+      "max_texture_px": 2048,
+      "fallback_2d_when_no_gpu": true
+    },
+    "medium": {
+      "load_context": true,
+      "shadows": false,
+      "max_pixel_ratio": 1.5,
+      "antialias": true,
+      "max_texture_px": 1024,
+      "fallback_2d_when_no_gpu": true
+    },
+    "low": {
+      "load_context": false,
+      "shadows": false,
+      "max_pixel_ratio": 1,
+      "antialias": false,
+      "max_texture_px": 512,
+      "fallback_2d_when_no_gpu": true
+    }
+  },
+  "live_data": {
+    "match_rule": "normalize_unit_code",
+    "color_modes": [
+      "available_only",
+      "all_statuses"
+    ],
+    "default_color_mode": "available_only",
+    "refresh_s": 60,
+    "unmatched_label": "Chưa mở bán"
+  },
+  "share": {
+    "unit_query_param": "can"
+  },
+  "meta": {
+    "generated_at": "2026-12-03T00:00:00+07:00",
+    "generator": "proptech-3d-bundle example (hand-authored)",
+    "source_images": [
+      "masterplan/TMB_tong.png",
+      "masterplan/floor_plan_TA.png",
+      "masterplan/floor_plan_TB.png"
+    ],
+    "notes": "Ví dụ minh hoạ luồng 3 bước: chọn toà → cắt tầng/trục → chọn căn → view từ căn. Số liệu không phải dự án thật.",
+    "kind": "example"
+  }
+}

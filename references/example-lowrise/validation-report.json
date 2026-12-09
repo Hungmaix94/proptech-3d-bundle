@@ -1,0 +1,29 @@
+{
+  "ok": true,
+  "errors": [],
+  "warnings": [],
+  "measurements": {
+    "project": {
+      "bytes": 54376,
+      "triangles": 540,
+      "draw_calls_visible": 4,
+      "nodes": 20,
+      "images": 3,
+      "image_bytes": 1049,
+      "unit_shells": 14,
+      "floor_groups": 0
+    },
+    "context": {
+      "bytes": 27248,
+      "triangles": 336,
+      "draw_calls_visible": 4,
+      "nodes": 4,
+      "images": 0,
+      "image_bytes": 0
+    },
+    "total": {
+      "triangles": 876,
+      "draw_calls_visible": 8
+    }
+  }
+}

@@ -1,0 +1,1090 @@
+#!/usr/bin/env python3
+"""generate_bundle.py — Bộ sinh gói 3D chuẩn hóa v2 (2 GLB + behavior.json 1.1 + assets + .zip).
+
+Hỗ trợ 100% stdlib Python:
+  - Cao tầng: BLDG__<tòa>__SHELL có texture mặt dựng + NORMAL; FLOOR__<tòa>__<tầng> giữ vỏ mặt dựng ngoài,
+    gờ viền và mặt trên trải UV mặt bằng tầng; UNIT__<mã> là tấm đa giác phẳng <= 0.15m (<= 12 tam giác)
+    đặt sát trên y_top_slab để 0 lệch thị sai.
+  - Thấp tầng: ZONE__<khu>__MASS gộp 1 mesh, UNIT__<lô> vỏ chọn <= 12 tam giác, lưới phân khu.
+  - Tiện ích 3 lớp (DECOR__amenities) + cây multi-puff (DECOR__trees) gộp tối đa <= 50 lệnh vẽ.
+  - Bối cảnh OSM (context.glb): lọc bỏ công trình rơi vào parcel_polygon_lnglat.
+  - Xuất trọn bộ hợp đồng đầu ra chuẩn + <slug>-bundle.zip (ghi nguyên tử qua os.replace).
+"""
+from __future__ import annotations
+
+import argparse
+import datetime
+import json
+import math
+import os
+import re
+import struct
+import sys
+import zlib
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+
+import package_cms_zip  # noqa: E402
+import validate_bundle as vb  # noqa: E402
+
+QUADRANT = [(1, -1), (1, 1), (-1, 1), (-1, -1)]
+LOT_W, LOT_D, LOT_H = 8.0, 12.0, 7.5
+TOWER_W, TOWER_D = 30.0, 30.0
+UNIT_W = 12.0
+
+
+def _atomic_write_bytes(path: str, data: bytes) -> None:
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    tmp = f"{path}.tmp.{os.getpid()}"
+    with open(tmp, "wb") as fh:
+        fh.write(data)
+    os.replace(tmp, path)
+
+
+def _atomic_write_json(path: str, obj: object) -> None:
+    payload = (json.dumps(obj, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+    _atomic_write_bytes(path, payload)
+
+
+def safe_node_id(raw: str) -> str:
+    return re.sub(r"[^A-Za-z0-9_-]", "-", str(raw).strip())
+
+
+def xz_to_lnglat(x: float, z: float, origin: dict) -> list[float]:
+    lat0 = float(origin["lat"])
+    lng0 = float(origin["lng"])
+    lng = lng0 + x / (111320.0 * max(0.1, math.cos(math.radians(lat0))))
+    lat = lat0 - z / 110574.0
+    return [round(lng, 7), round(lat, 7)]
+
+
+def calc_pose_angles(position_m: list[float], target_m: list[float]) -> tuple[float, float]:
+    dx = float(target_m[0]) - float(position_m[0])
+    dy = float(target_m[1]) - float(position_m[1])
+    dz = float(target_m[2]) - float(position_m[2])
+    h = math.hypot(dx, dz)
+    pitch = round(math.degrees(math.atan2(h, -dy)), 2)
+    bearing = round(math.degrees(math.atan2(dx, -dz)) % 360.0, 2)
+    return pitch, bearing
+
+
+def _make_camera_pose(pos: list[float], tgt: list[float], fov_deg: float = 45.0, duration_ms: int = 1200) -> dict:
+    pitch, bearing = calc_pose_angles(pos, tgt)
+    return {
+        "position_m": [round(float(v), 3) for v in pos],
+        "target_m": [round(float(v), 3) for v in tgt],
+        "fov_deg": fov_deg,
+        "pitch_deg": pitch,
+        "bearing_deg": bearing,
+        "duration_ms": duration_ms,
+    }
+
+
+def _png_chunk(tag: bytes, body: bytes) -> bytes:
+    return struct.pack(">I", len(body)) + tag + body + struct.pack(">I", zlib.crc32(tag + body) & 0xFFFFFFFF)
+
+
+def make_clean_png(width: int, height: int, pattern: str = "ground") -> bytes:
+    """Sinh PNG 8-bit RGB sạch viền (< 2% điểm trắng ở viền 8px) bằng stdlib."""
+    raw = bytearray()
+    for y in range(height):
+        raw.append(0)
+        for x in range(width):
+            if pattern == "facade":
+                wx = (x % 16) in range(3, 13)
+                wy = (y % 16) in range(3, 12)
+                if y < 6 or y >= height - 6:
+                    rgb = (210, 205, 195)
+                elif wx and wy:
+                    rgb = (78, 118, 152)
+                elif (y % 16) in (0, 1):
+                    rgb = (224, 218, 206)
+                else:
+                    rgb = (196, 188, 174)
+            elif pattern == "layout":
+                border = x < 6 or x >= width - 6 or y < 6 or y >= height - 6
+                grid = (x % 24 == 0) or (y % 24 == 0)
+                if border:
+                    rgb = (74, 88, 102)
+                elif grid:
+                    rgb = (176, 188, 198)
+                else:
+                    rgb = (216, 222, 226)
+            elif pattern == "amenity":
+                border = x < 6 or x >= width - 6 or y < 6 or y >= height - 6
+                if border:
+                    rgb = (68, 116, 94)
+                elif (x + y) % 18 < 9:
+                    rgb = (104, 168, 146)
+                else:
+                    rgb = (86, 148, 128)
+            else:  # ground
+                border = x < 10 or x >= width - 10 or y < 10 or y >= height - 10
+                road = abs(x - width // 2) < 6 or abs(y - height // 2) < 6
+                if border:
+                    rgb = (96, 122, 86)
+                elif road:
+                    rgb = (130, 134, 138)
+                else:
+                    rgb = (118, 146, 102)
+            raw.extend(rgb)
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + _png_chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+        + _png_chunk(b"IDAT", zlib.compress(bytes(raw), 9))
+        + _png_chunk(b"IEND", b"")
+    )
+
+
+def _triangulate_polygon_2d(pts: list[tuple[float, float]]) -> list[tuple[int, int, int]]:
+    """Ear-clipping triangulation cho đa giác 2D đơn giản (lồi hoặc lõm chữ L, <= 14 đỉnh)."""
+    n = len(pts)
+    if n < 3:
+        return []
+    if n == 3:
+        return [(0, 1, 2)]
+
+    def signed_area(poly: list[tuple[float, float]]) -> float:
+        a = 0.0
+        for i in range(len(poly)):
+            x1, y1 = poly[i]
+            x2, y2 = poly[(i + 1) % len(poly)]
+            a += x1 * y2 - x2 * y1
+        return 0.5 * a
+
+    idxs = list(range(n))
+    if signed_area(pts) < 0:
+        idxs.reverse()
+
+    def cross(a, b, c):
+        return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+
+    def in_tri(p, a, b, c):
+        c1 = cross(a, b, p)
+        c2 = cross(b, c, p)
+        c3 = cross(c, a, p)
+        return (c1 >= -1e-9 and c2 >= -1e-9 and c3 >= -1e-9) or (c1 <= 1e-9 and c2 <= 1e-9 and c3 <= 1e-9)
+
+    tris: list[tuple[int, int, int]] = []
+    guard = 0
+    while len(idxs) > 3 and guard < n * n:
+        guard += 1
+        ear_found = False
+        m = len(idxs)
+        for i in range(m):
+            ia, ib, ic = idxs[(i - 1) % m], idxs[i], idxs[(i + 1) % m]
+            a, b, c = pts[ia], pts[ib], pts[ic]
+            if cross(a, b, c) <= 1e-9:
+                continue
+            if any(in_tri(pts[k], a, b, c) for k in idxs if k not in (ia, ib, ic)):
+                continue
+            tris.append((ia, ib, ic))
+            del idxs[i]
+            ear_found = True
+            break
+        if not ear_found:
+            break
+    if len(idxs) == 3:
+        tris.append((idxs[0], idxs[1], idxs[2]))
+    if not tris:
+        for i in range(1, n - 1):
+            tris.append((0, i, i + 1))
+    return tris
+
+
+class RichGlbBuilder(vb.GlbBuilder):
+    """Mở rộng GlbBuilder với NORMAL, TEXCOORD_0 và đa giác phẳng."""
+
+    def material(self, rgba, metallic=0.0, roughness=0.8, texture: int | None = None, double_sided: bool = False) -> int:
+        pbr = {"baseColorFactor": list(rgba), "metallicFactor": metallic, "roughnessFactor": roughness}
+        if texture is not None:
+            pbr["baseColorTexture"] = {"index": texture}
+        mat: dict = {"name": "mat_%d" % len(self.materials), "pbrMetallicRoughness": pbr}
+        if len(rgba) >= 4 and rgba[3] < 0.999:
+            mat["alphaMode"] = "BLEND"
+        if double_sided:
+            mat["doubleSided"] = True
+        self.materials.append(mat)
+        return len(self.materials) - 1
+
+    def _add_mesh_buffers(
+        self,
+        positions: list[tuple[float, float, float]],
+        normals: list[tuple[float, float, float]],
+        uvs: list[tuple[float, float]],
+        indices: list[int],
+        material: int,
+    ) -> int:
+        pos_blob = b"".join(struct.pack("<fff", *p) for p in positions)
+        nrm_blob = b"".join(struct.pack("<fff", *n) for n in normals)
+        uv_blob = b"".join(struct.pack("<ff", *u) for u in uvs)
+        use32 = len(positions) > 65535
+        idx_blob = b"".join(struct.pack("<I" if use32 else "<H", i) for i in indices)
+
+        xs, ys, zs = zip(*positions)
+        pos_bv = self._buffer_view(pos_blob, 34962)
+        nrm_bv = self._buffer_view(nrm_blob, 34962)
+        uv_bv = self._buffer_view(uv_blob, 34962)
+        idx_bv = self._buffer_view(idx_blob, 34963)
+
+        self.accessors.append({
+            "bufferView": pos_bv, "componentType": 5126, "count": len(positions), "type": "VEC3",
+            "min": [min(xs), min(ys), min(zs)], "max": [max(xs), max(ys), max(zs)],
+        })
+        pos_acc = len(self.accessors) - 1
+        self.accessors.append({"bufferView": nrm_bv, "componentType": 5126, "count": len(normals), "type": "VEC3"})
+        nrm_acc = len(self.accessors) - 1
+        self.accessors.append({"bufferView": uv_bv, "componentType": 5126, "count": len(uvs), "type": "VEC2"})
+        uv_acc = len(self.accessors) - 1
+        self.accessors.append({"bufferView": idx_bv, "componentType": 5125 if use32 else 5123, "count": len(indices), "type": "SCALAR"})
+        idx_acc = len(self.accessors) - 1
+
+        self.meshes.append({
+            "name": "mesh_%d" % len(self.meshes),
+            "primitives": [{
+                "attributes": {"POSITION": pos_acc, "NORMAL": nrm_acc, "TEXCOORD_0": uv_acc},
+                "indices": idx_acc,
+                "material": material,
+                "mode": 4,
+            }],
+        })
+        return len(self.meshes) - 1
+
+    def boxes_to_mesh_data(
+        self,
+        boxes: list[tuple[float, float, float, float, float, float]],
+        uv_scale: tuple[float, float] = (1.0, 1.0),
+        top_uv_bounds: tuple[float, float, float, float] | None = None,
+    ) -> tuple[list, list, list, list]:
+        positions, normals, uvs, indices = [], [], [], []
+        face_defs = [
+            ((0, 0, 1), [(0, 0, 1), (1, 0, 1), (1, 1, 1), (0, 1, 1)]),
+            ((0, 0, -1), [(1, 0, 0), (0, 0, 0), (0, 1, 0), (1, 1, 0)]),
+            ((1, 0, 0), [(1, 0, 1), (1, 0, 0), (1, 1, 0), (1, 1, 1)]),
+            ((-1, 0, 0), [(0, 0, 0), (0, 0, 1), (0, 1, 1), (0, 1, 0)]),
+            ((0, 1, 0), [(0, 1, 1), (1, 1, 1), (1, 1, 0), (0, 1, 0)]),
+            ((0, -1, 0), [(0, 0, 0), (1, 0, 0), (1, 0, 1), (0, 0, 1)]),
+        ]
+        for cx, cy, cz, sx, sy, sz in boxes:
+            x0, x1 = cx - sx / 2.0, cx + sx / 2.0
+            y0, y1 = cy - sy / 2.0, cy + sy / 2.0
+            z0, z1 = cz - sz / 2.0, cz + sz / 2.0
+            for nrm, corners in face_defs:
+                base = len(positions)
+                for ix, iy, iz in corners:
+                    px = x1 if ix else x0
+                    py = y1 if iy else y0
+                    pz = z1 if iz else z0
+                    positions.append((px, py, pz))
+                    normals.append(nrm)
+                    if nrm == (0, 1, 0) and top_uv_bounds is not None:
+                        bx0, bz0, bw, bd = top_uv_bounds
+                        uvs.append(((px - bx0) / max(1e-6, bw), (pz - bz0) / max(1e-6, bd)))
+                    elif nrm[1] != 0:
+                        uvs.append((ix * uv_scale[0], iz * uv_scale[1]))
+                    elif nrm[0] != 0:
+                        uvs.append((iz * uv_scale[0], iy * uv_scale[1]))
+                    else:
+                        uvs.append((ix * uv_scale[0], iy * uv_scale[1]))
+                indices.extend([base, base + 1, base + 2, base, base + 2, base + 3])
+        return positions, normals, uvs, indices
+
+    def node_boxes_uv(
+        self,
+        name: str,
+        boxes: list[tuple[float, float, float, float, float, float]],
+        material: int,
+        visible: bool = True,
+        parent: int | None = None,
+        extras: dict | None = None,
+        uv_scale: tuple[float, float] = (1.0, 1.0),
+        top_uv_bounds: tuple[float, float, float, float] | None = None,
+    ) -> int:
+        pos, nrm, uvs, idx = self.boxes_to_mesh_data(boxes, uv_scale=uv_scale, top_uv_bounds=top_uv_bounds)
+        mesh_idx = self._add_mesh_buffers(pos, nrm, uvs, idx, material)
+        return self._attach_node(name, mesh_idx, visible=visible, parent=parent, extras=extras)
+
+    def node_multi_prim(
+        self,
+        name: str,
+        parts: list[tuple[list[tuple[float, float, float, float, float, float]], int, tuple[float, float], tuple[float, float, float, float] | None]],
+        visible: bool = True,
+        parent: int | None = None,
+        extras: dict | None = None,
+    ) -> int:
+        prims = []
+        for boxes, mat, uv_scale, top_uv in parts:
+            if not boxes:
+                continue
+            pos, nrm, uvs, idx = self.boxes_to_mesh_data(boxes, uv_scale=uv_scale, top_uv_bounds=top_uv)
+            pos_blob = b"".join(struct.pack("<fff", *p) for p in pos)
+            nrm_blob = b"".join(struct.pack("<fff", *n) for n in nrm)
+            uv_blob = b"".join(struct.pack("<ff", *u) for u in uvs)
+            use32 = len(pos) > 65535
+            idx_blob = b"".join(struct.pack("<I" if use32 else "<H", i) for i in idx)
+            xs, ys, zs = zip(*pos)
+            pos_bv = self._buffer_view(pos_blob, 34962)
+            nrm_bv = self._buffer_view(nrm_blob, 34962)
+            uv_bv = self._buffer_view(uv_blob, 34962)
+            idx_bv = self._buffer_view(idx_blob, 34963)
+            self.accessors.append({
+                "bufferView": pos_bv, "componentType": 5126, "count": len(pos), "type": "VEC3",
+                "min": [min(xs), min(ys), min(zs)], "max": [max(xs), max(ys), max(zs)],
+            })
+            pa = len(self.accessors) - 1
+            self.accessors.append({"bufferView": nrm_bv, "componentType": 5126, "count": len(nrm), "type": "VEC3"})
+            na = len(self.accessors) - 1
+            self.accessors.append({"bufferView": uv_bv, "componentType": 5126, "count": len(uvs), "type": "VEC2"})
+            ua = len(self.accessors) - 1
+            self.accessors.append({"bufferView": idx_bv, "componentType": 5125 if use32 else 5123, "count": len(idx), "type": "SCALAR"})
+            ia = len(self.accessors) - 1
+            prims.append({"attributes": {"POSITION": pa, "NORMAL": na, "TEXCOORD_0": ua}, "indices": ia, "material": mat, "mode": 4})
+        self.meshes.append({"name": "mesh_%d" % len(self.meshes), "primitives": prims})
+        return self._attach_node(name, len(self.meshes) - 1, visible=visible, parent=parent, extras=extras)
+
+    def node_flat_polygon(
+        self,
+        name: str,
+        poly_xz: list[tuple[float, float]],
+        y_top_slab: float,
+        material: int,
+        visible: bool = False,
+        parent: int | None = None,
+    ) -> int:
+        """Tạo vỏ chọn UNIT__ cao tầng phẳng (<= 12 tam giác, cao <= 0.15m) khớp CAD."""
+        pts = [(float(p[0]), float(p[1])) for p in poly_xz[:14]]
+        if len(pts) == 4:
+            xs = [p[0] for p in pts]
+            zs = [p[1] for p in pts]
+            # nếu hình chữ nhật trục thẳng hàng → hộp mỏng 0.08m (12 tam giác)
+            if len({round(x, 3) for x in xs}) == 2 and len({round(z, 3) for z in zs}) == 2:
+                cx, cz = (min(xs) + max(xs)) / 2.0, (min(zs) + max(zs)) / 2.0
+                sx, sz = max(0.5, max(xs) - min(xs)), max(0.5, max(zs) - min(zs))
+                return self.node_boxes_uv(name, [(cx, y_top_slab + 0.05, cz, sx, 0.08, sz)], material, visible=visible, parent=parent)
+
+        tris = _triangulate_polygon_2d(pts)
+        y_plate = round(y_top_slab + 0.04, 4)
+        positions = [(x, y_plate, z) for x, z in pts]
+        normals = [(0.0, 1.0, 0.0) for _ in pts]
+        xs, zs = [p[0] for p in pts], [p[1] for p in pts]
+        span_x = max(1e-5, max(xs) - min(xs))
+        span_z = max(1e-5, max(zs) - min(zs))
+        uvs = [((x - min(xs)) / span_x, (z - min(zs)) / span_z) for x, z in pts]
+        indices = [i for tri in tris for i in tri]
+        mesh_idx = self._add_mesh_buffers(positions, normals, uvs, indices, material)
+        return self._attach_node(name, mesh_idx, visible=visible, parent=parent)
+
+    def _attach_node(self, name: str, mesh_idx: int | None, visible: bool = True, parent: int | None = None, extras: dict | None = None) -> int:
+        n: dict = {"name": name}
+        if mesh_idx is not None:
+            n["mesh"] = mesh_idx
+        ex = dict(extras or {})
+        if not visible:
+            ex["visible"] = False
+        if ex:
+            n["extras"] = ex
+        self.nodes.append(n)
+        idx = len(self.nodes) - 1
+        if parent is None:
+            self.roots.append(idx)
+        else:
+            self.nodes[parent].setdefault("children", []).append(idx)
+        return idx
+
+
+def _build_amenity_boxes(amenities: list[dict]) -> list[tuple[float, float, float, float, float, float]]:
+    boxes: list[tuple[float, float, float, float, float, float]] = []
+    for a in amenities:
+        px, py, pz = a.get("position_m", [0.0, 0.0, 0.0])
+        w, d, h = a.get("size_m", [18.0, 12.0, 3.0])
+        kind = a.get("kind", "park-plaza")
+        # Lớp 1: Đế / vỉa bao
+        boxes.append((px, py + 0.05, pz, w, 0.10, d))
+        if kind == "school-campus":
+            boxes.append((px, py + h / 2, pz - d * 0.30, w * 0.86, h, d * 0.28))
+            boxes.append((px - w * 0.32, py + h * 0.44, pz + d * 0.08, w * 0.22, h * 0.88, d * 0.52))
+            boxes.append((px + w * 0.32, py + h * 0.44, pz + d * 0.08, w * 0.22, h * 0.88, d * 0.52))
+            boxes.append((px, py + h * 0.42, pz + d * 0.14, 0.18, h * 0.85, 0.18))
+        elif kind == "resort-pool":
+            boxes.append((px, py + 0.22, pz, w * 0.78, 0.28, d * 0.68))
+            boxes.append((px - w * 0.42, py + 0.28, pz, w * 0.14, 0.36, d * 0.86))
+            boxes.append((px + w * 0.38, py + 1.50, pz, w * 0.22, 2.8, d * 0.45))
+        elif kind == "sport-courts":
+            boxes.append((px, py + 0.14, pz, w * 0.82, 0.08, d * 0.78))
+            boxes.append((px, py + 0.55, pz, w * 0.80, 0.90, 0.12))
+            for sx_m in (-1, 1):
+                for sz_m in (-1, 1):
+                    boxes.append((px + sx_m * w * 0.44, py + 4.5, pz + sz_m * d * 0.42, 0.25, 9.0, 0.25))
+        elif kind == "kids-playground":
+            boxes.append((px, py + 0.12, pz, w * 0.72, 0.10, d * 0.72))
+            boxes.append((px - w * 0.12, py + 1.9, pz, 2.4, 3.8, 2.4))
+            boxes.append((px + w * 0.18, py + 1.3, pz, 4.2, 2.6, 0.4))
+            boxes.append((px, py + 4.2, pz, w * 0.45, 0.12, d * 0.40))
+        else:  # park-plaza
+            boxes.append((px, py + 0.25, pz, w * 0.42, 0.35, d * 0.42))
+            boxes.append((px, py + 2.2, pz, 4.5, 0.25, 4.5))
+            for sx_m in (-1, 1):
+                for sz_m in (-1, 1):
+                    boxes.append((px + sx_m * 1.9, py + 1.1, pz + sz_m * 1.9, 0.22, 2.2, 0.22))
+    return boxes
+
+
+def _build_tree_boxes(trees: list[dict]) -> tuple[list, list]:
+    trunks, crowns = [], []
+    for t in trees:
+        px, py, pz = t.get("position_m", [0.0, 0.0, 0.0])
+        sc = float(t.get("scale", 1.0))
+        species = t.get("species", "shade-broadleaf")
+        if species == "coastal-palm":
+            trunks.append((px, py + 2.6 * sc, pz, 0.35 * sc, 5.2 * sc, 0.35 * sc))
+            for dx, dz in ((1.1, 0), (-1.1, 0), (0, 1.1), (0, -1.1)):
+                crowns.append((px + dx * sc, py + 5.2 * sc, pz + dz * sc, 2.1 * sc, 0.45 * sc, 0.8 * sc))
+        elif species == "mountain-conifer":
+            trunks.append((px, py + 1.4 * sc, pz, 0.4 * sc, 2.8 * sc, 0.4 * sc))
+            crowns.append((px, py + 2.9 * sc, pz, 2.6 * sc, 1.8 * sc, 2.6 * sc))
+            crowns.append((px, py + 4.3 * sc, pz, 1.9 * sc, 1.6 * sc, 1.9 * sc))
+            crowns.append((px, py + 5.4 * sc, pz, 1.1 * sc, 1.2 * sc, 1.1 * sc))
+        elif species == "ornamental-hedge":
+            crowns.append((px, py + 0.45 * sc, pz, 2.2 * sc, 0.9 * sc, 1.2 * sc))
+        else:  # shade-broadleaf / flowering-tree
+            trunks.append((px, py + 1.3 * sc, pz, 0.42 * sc, 2.6 * sc, 0.42 * sc))
+            for dx, dy, dz, sz in ((0, 3.6, 0, 2.4), (-0.9, 3.1, 0.5, 1.7), (0.9, 3.2, -0.4, 1.7), (0.2, 4.1, 0.5, 1.5)):
+                crowns.append((px + dx * sc, py + dy * sc, pz + dz * sc, sz * sc, sz * 0.85 * sc, sz * sc))
+    return trunks, crowns
+
+
+def _build_floor_shell_boxes(cx: float, cz: float, w: float, d: float, base_m: float, height_m: float) -> tuple[list, list]:
+    """Tạo (hộp mặt dựng ngoài + gờ viền, hộp sàn trên top_slab) cho FLOOR__."""
+    wall_t = 0.28
+    slab_top = base_m + height_m - 0.18
+    slab_h = max(0.25, height_m - 0.18)
+    slab_box = (cx, base_m + slab_h / 2.0, cz, w - wall_t * 2, slab_h, d - wall_t * 2)
+    cy_full = base_m + height_m / 2.0
+    rim_y = base_m + height_m - 0.09
+    rim_over = 0.14
+    facade_boxes = [
+        # 4 tường mặt dựng ngoài tầng
+        (cx, cy_full, cz - d / 2.0 + wall_t / 2.0, w, height_m, wall_t),
+        (cx, cy_full, cz + d / 2.0 - wall_t / 2.0, w, height_m, wall_t),
+        (cx - w / 2.0 + wall_t / 2.0, cy_full, cz, wall_t, height_m, d - wall_t * 2),
+        (cx + w / 2.0 - wall_t / 2.0, cy_full, cz, wall_t, height_m, d - wall_t * 2),
+        # Gờ viền bao cánh trên mép cắt tầng
+        (cx, rim_y, cz - d / 2.0 - rim_over / 2.0, w + rim_over * 2, 0.18, rim_over),
+        (cx, rim_y, cz + d / 2.0 + rim_over / 2.0, w + rim_over * 2, 0.18, rim_over),
+        (cx - w / 2.0 - rim_over / 2.0, rim_y, cz, rim_over, 0.18, d),
+        (cx + w / 2.0 + rim_over / 2.0, rim_y, cz, rim_over, 0.18, d),
+    ]
+    return facade_boxes, [slab_box]
+
+
+def _default_behavior_skeleton(cfg: dict, with_preview_media: bool = False) -> dict:
+    slug = cfg["slug"]
+    origin = cfg["origin_geo"]
+    typology = cfg["typology"]
+    meta_kind = cfg.get("meta_kind", "production")
+    bounds = cfg.get("bounds_m") or {"min_x": -160.0, "max_x": 160.0, "min_z": -140.0, "max_z": 140.0}
+    lat, lng = float(origin["lat"]), float(origin["lng"])
+    parcel = cfg.get("parcel_polygon_lnglat") or [
+        xz_to_lnglat(bounds["min_x"] * 0.75, bounds["max_z"] * 0.75, origin),
+        xz_to_lnglat(bounds["max_x"] * 0.75, bounds["max_z"] * 0.75, origin),
+        xz_to_lnglat(bounds["max_x"] * 0.75, bounds["min_z"] * 0.75, origin),
+        xz_to_lnglat(bounds["min_x"] * 0.75, bounds["min_z"] * 0.75, origin),
+    ]
+    # Đảm bảo thứ tự NW, NE, SE, SW khớp corners_m
+    ground_corners = [
+        xz_to_lnglat(bounds["min_x"], bounds["min_z"], origin),
+        xz_to_lnglat(bounds["max_x"], bounds["min_z"], origin),
+        xz_to_lnglat(bounds["max_x"], bounds["max_z"], origin),
+        xz_to_lnglat(bounds["min_x"], bounds["max_z"], origin),
+    ]
+    has_ctx = cfg.get("include_context", True)
+    behavior = {
+        "schema_version": "1.1",
+        "project_ref": {
+            "slug": slug,
+            "name": cfg.get("name") or slug,
+            "developer": cfg.get("developer") or "PropTech",
+        },
+        "origin_geo": {
+            "lat": lat,
+            "lng": lng,
+            "timezone": origin.get("timezone") or "Asia/Ho_Chi_Minh",
+        },
+        "assets": {
+            "project": {"path": "project.glb", "sha256": "0" * 64, "bytes": 1, "triangles": 0},
+            "context": {"path": "context.glb", "sha256": "0" * 64, "bytes": 1, "triangles": 0} if has_ctx else None,
+            "ground": {"map": None, "satellite": None},
+        },
+        "camera": {
+            "initial": _make_camera_pose([0.0, 170.0, 250.0], [0.0, 0.0, 0.0], fov_deg=45.0, duration_ms=0),
+            "constraints": {
+                "min_pitch_deg": 10,
+                "max_pitch_deg": 80,
+                "min_distance_m": 25,
+                "max_distance_m": 1800,
+                "bounds_m": bounds,
+            },
+            "north_bearing_deg": 0,
+            "auto_rotate": {"enabled_default": False, "deg_per_s": 4, "center_m": [0.0, 20.0, 0.0]},
+            "collapse_distance_m": 1400,
+            "collapse_pin_m": [0.0, 40.0, 0.0],
+            "mode_2d_pitch_deg": 0,
+        },
+        "typology": typology,
+        "units": [],
+        "sun": {
+            "modes": ["realtime", "day", "night"],
+            "default_mode": "day",
+            "playback_speed": 1.0,
+            "season_presets": [
+                {"key": "today", "label": "Hôm nay", "month": None, "day": None},
+                {"key": "summer", "label": "Hè 21/6", "month": 6, "day": 21},
+                {"key": "winter", "label": "Đông 21/12", "month": 12, "day": 21},
+            ],
+            "sun_arc": {"enabled_default": True, "hour_marks": [6, 9, 12, 15, 18]},
+        },
+        "amenities": {
+            "camera": _make_camera_pose([0.0, 140.0, 140.0], [0.0, 0.0, 0.0], fov_deg=45.0, duration_ms=900),
+            "items": [],
+        },
+        "connectivity": {
+            "camera": _make_camera_pose([0.0, 320.0, 320.0], [0.0, 0.0, 0.0], fov_deg=50.0, duration_ms=900),
+            "rings_km": [1, 3, 5, 10],
+            "groups": cfg.get("connectivity_groups") or [
+                {
+                    "key": "transport",
+                    "label": "Giao thông",
+                    "points": [
+                        {"key": "tr1", "label": "Trục kết nối trung tâm", "lat": round(lat + 0.005, 6), "lng": round(lng + 0.005, 6), "priority": 1}
+                    ],
+                }
+            ],
+            "travel_modes": ["car", "motorbike", "walk"],
+            "tour": {"enabled": False, "order": []},
+        },
+        "quality_tiers": {
+            "high": {"load_context": bool(has_ctx), "shadows": True, "max_pixel_ratio": 2.0, "antialias": True, "max_texture_px": 2048, "fallback_2d_when_no_gpu": False},
+            "medium": {"load_context": bool(has_ctx), "shadows": True, "max_pixel_ratio": 1.5, "antialias": True, "max_texture_px": 1024, "fallback_2d_when_no_gpu": False},
+            "low": {"load_context": False, "shadows": False, "max_pixel_ratio": 1.0, "antialias": False, "max_texture_px": 512, "fallback_2d_when_no_gpu": True},
+        },
+        "live_data": {
+            "match_rule": "normalize_unit_code",
+            "color_modes": ["available_only", "all_statuses"],
+            "default_color_mode": "available_only",
+            "refresh_s": 15,
+            "unmatched_label": "Chưa mở bán",
+        },
+        "share": {"unit_query_param": "can"},
+        "map_base": {
+            "style_url": "https://tiles.openfreemap.org/styles/liberty",
+            "parcel_polygon_lnglat": parcel,
+            "ground_corners_lnglat": ground_corners,
+            "map_camera": {"center_lnglat": [lng, lat], "zoom": 16.4, "pitch": 60, "bearing": -20},
+        },
+        "meta": {
+            "generated_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+            "generator": "proptech-3d-bundle/generate_bundle.py",
+            "source_images": cfg.get("source_images") or [],
+            "kind": meta_kind,
+        },
+    }
+
+    if typology in ("highrise", "mixed"):
+        b_out = []
+        for bi, b in enumerate(cfg.get("buildings", [])):
+            bkey = b["key"]
+            bnode = f"BLDG__{safe_node_id(bkey)}"
+            cx, cz = b.get("center_m", [(-40.0 + bi * 80.0), 0.0])
+            floors_out = []
+            for f in b.get("floors", []):
+                fkey = f["key"]
+                fl_entry = {
+                    "key": fkey,
+                    "label": f.get("label") or fkey,
+                    "node": f"FLOOR__{safe_node_id(bkey)}__{safe_node_id(fkey)}",
+                    "base_m": float(f["base_m"]),
+                    "height_m": float(f["height_m"]),
+                }
+                if with_preview_media:
+                    fl_entry["layout_image"] = f.get("layout_image") or f"layouts/{safe_node_id(bkey)}-{safe_node_id(fkey)}.png"
+                floors_out.append(fl_entry)
+            axes_out = []
+            for ai, ax in enumerate(b.get("axes", [])):
+                akey = ax["key"]
+                poly = ax.get("polygon_m")
+                if poly:
+                    ax_x = sum(p[0] for p in poly) / len(poly) + cx
+                    ax_z = sum(p[1] for p in poly) / len(poly) + cz
+                else:
+                    qx, qz = QUADRANT[ai % 4]
+                    ax_x = cx + qx * (float(b.get("width_m", TOWER_W)) / 2 - 1.5)
+                    ax_z = cz + qz * (float(b.get("depth_m", TOWER_D)) / 2 - 1.5)
+                axes_out.append({
+                    "key": akey,
+                    "label": ax.get("label") or f"Trục {akey}",
+                    "view_anchor": {
+                        "anchor_xz_m": [round(ax_x, 3), round(ax_z, 3)],
+                        "look_direction_deg": float(ax.get("look_direction_deg", (ai * 90 + 45) % 360)),
+                        "eye_height_m": 1.6,
+                        "fov_deg": 70,
+                        "pitch_range_deg": [-35, 25],
+                    },
+                })
+            top_m = max((fl["base_m"] + fl["height_m"] for fl in floors_out), default=20.0)
+            b_out.append({
+                "key": bkey,
+                "label": b.get("label") or bkey,
+                "node": bnode,
+                "floors": floors_out,
+                "axes": axes_out,
+                "focus_camera": _make_camera_pose([cx, 90.0, cz + 140.0], [cx, top_m / 2.0, cz], fov_deg=45.0, duration_ms=1200),
+                "label_anchor_m": [round(cx, 3), round(top_m + 3.0, 3), round(cz, 3)],
+            })
+            for fl in floors_out:
+                for ax in axes_out:
+                    ucode = f"{bkey}-{fl['key']}-{ax['key']}".upper()
+                    unit_entry = {
+                        "unit_code": ucode,
+                        "node": f"UNIT__{safe_node_id(ucode)}",
+                        "kind": "apartment",
+                        "building": bkey,
+                        "floor": fl["key"],
+                        "axis": ax["key"],
+                        "pick_aabb_m": [[0, 0, 0], [1, 1, 1]],
+                        "vr360_path": None,
+                    }
+                    if with_preview_media and fl.get("layout_image"):
+                        unit_entry["layout"] = {"image": fl["layout_image"], "bbox_norm": [0.1, 0.1, 0.35, 0.35]}
+                    behavior["units"].append(unit_entry)
+        behavior["buildings"] = b_out
+
+    if typology in ("lowrise", "mixed"):
+        z_out = []
+        for zi, z in enumerate(cfg.get("zones", [])):
+            zkey = z["key"]
+            cx, cz = z.get("center_m", [(-50.0 + zi * 100.0), 0.0])
+            limg = (z.get("layout_image") or f"layouts/{safe_node_id(zkey)}-grid.png") if with_preview_media else None
+            z_entry = {
+                "key": zkey,
+                "label": z.get("label") or zkey,
+                "node": f"ZONE__{safe_node_id(zkey)}",
+                "focus_camera": _make_camera_pose([cx, 70.0, cz + 100.0], [cx, 0.0, cz], fov_deg=45.0, duration_ms=1200),
+                "label_anchor_m": [round(cx, 3), 14.0, round(cz, 3)],
+            }
+            if limg:
+                z_entry["layout_image"] = limg
+            z_out.append(z_entry)
+            for u in z.get("units", []):
+                ucode = str(u["unit_code"]).strip().upper()
+                u_entry = {
+                    "unit_code": ucode,
+                    "node": f"UNIT__{safe_node_id(ucode)}",
+                    "kind": u.get("kind") or "townhouse",
+                    "zone": zkey,
+                    "pick_aabb_m": [[0, 0, 0], [1, 1, 1]],
+                    "vr360_path": None,
+                }
+                if limg:
+                    u_entry["layout"] = {"image": limg, "bbox_norm": [0.1, 0.1, 0.25, 0.25]}
+                behavior["units"].append(u_entry)
+        behavior["zones"] = z_out
+
+    for idx, am in enumerate(cfg.get("amenities", [])):
+        akey = am["key"]
+        am_entry = {
+            "key": akey,
+            "label": am.get("label") or akey,
+            "position_m": [round(float(v), 3) for v in am.get("position_m", [0.0, 0.0, 0.0])],
+            "order": int(am.get("order", idx + 1)),
+            "priority": int(am.get("priority", 1)),
+            "description": am.get("description") or am.get("label") or akey,
+        }
+        if with_preview_media:
+            am_entry["image"] = am.get("image") or f"amenities/{safe_node_id(akey)}.png"
+        behavior["amenities"]["items"].append(am_entry)
+    return behavior
+
+
+def _build_project_from_behavior(behavior: dict, out_dir: str, cfg: dict | None = None) -> dict[str, list]:
+    gb = RichGlbBuilder()
+    t_ground = gb.image(make_clean_png(128, 128, "ground"))
+    t_facade = gb.image(make_clean_png(128, 128, "facade"))
+    t_layout = gb.image(make_clean_png(128, 128, "layout"))
+
+    m_ground = gb.material([1.0, 1.0, 1.0, 1.0], roughness=0.95, texture=t_ground)
+    m_road = gb.material([0.36, 0.37, 0.39, 1.0], roughness=0.9)
+    m_shell = gb.material([0.96, 0.96, 0.98, 1.0], roughness=0.55, texture=t_facade)
+    m_floor_ext = gb.material([0.92, 0.90, 0.86, 1.0], roughness=0.6, texture=t_facade)
+    m_floor_slab = gb.material([1.0, 1.0, 1.0, 1.0], roughness=0.75, texture=t_layout)
+    m_unit = gb.material([0.20, 0.60, 0.95, 0.58], roughness=0.35, double_sided=True)
+    m_house = gb.material([0.90, 0.78, 0.62, 1.0], roughness=0.8)
+    m_amenity = gb.material([0.32, 0.68, 0.74, 1.0], roughness=0.65)
+    m_trunk = gb.material([0.42, 0.30, 0.20, 1.0], roughness=0.9)
+    m_crown = gb.material([0.24, 0.58, 0.30, 1.0], roughness=0.85)
+
+    bounds = behavior["camera"]["constraints"]["bounds_m"]
+    gw = bounds["max_x"] - bounds["min_x"]
+    gd = bounds["max_z"] - bounds["min_z"]
+    gcx = (bounds["min_x"] + bounds["max_x"]) / 2.0
+    gcz = (bounds["min_z"] + bounds["max_z"]) / 2.0
+    gb.node_boxes_uv("DECOR__ground", [(gcx, -0.1, gcz, gw, 0.2, gd)], m_ground)
+    gb.node_boxes_uv("DECOR__internal_road", [(0.0, 0.02, 0.0, gw * 0.85, 0.04, 8.0), (0.0, 0.02, 0.0, 8.0, 0.04, gd * 0.85)], m_road)
+
+    if cfg and cfg.get("amenities"):
+        am_boxes = _build_amenity_boxes(cfg["amenities"])
+        if am_boxes:
+            gb.node_boxes_uv("DECOR__amenities", am_boxes, m_amenity)
+    if cfg and cfg.get("trees"):
+        trunks, crowns = _build_tree_boxes(cfg["trees"])
+        if trunks or crowns:
+            gb.node_multi_prim("DECOR__trees", [(trunks, m_trunk, (1, 1), None), (crowns, m_crown, (1, 1), None)])
+
+    cfg_buildings = {b["key"]: b for b in (cfg or {}).get("buildings", []) if isinstance(b, dict)}
+    cfg_zones = {z["key"]: z for z in (cfg or {}).get("zones", []) if isinstance(z, dict)}
+
+    units_by_bf: dict[tuple, list] = {}
+    units_by_zone: dict[str, list] = {}
+    for u in behavior["units"]:
+        if u.get("building"):
+            units_by_bf.setdefault((u["building"], u["floor"]), []).append(u)
+        elif u.get("zone"):
+            units_by_zone.setdefault(u["zone"], []).append(u)
+
+    for bl in behavior.get("buildings", []):
+        cx, _, cz = bl["label_anchor_m"]
+        cb = cfg_buildings.get(bl["key"], {})
+        tw = float(cb.get("width_m", TOWER_W))
+        td = float(cb.get("depth_m", TOWER_D))
+        floors = bl["floors"]
+        top = max(f["base_m"] + f["height_m"] for f in floors)
+        axes_cfg = {a["key"]: a for a in cb.get("axes", [])}
+        axes_order = [a["key"] for a in bl["axes"]]
+
+        grp = gb.node(bl["node"])
+        gb.node_boxes_uv(
+            bl["node"] + "__SHELL",
+            [(cx, top / 2.0, cz, tw, top, td), (cx, top + 0.6, cz, tw * 0.5, 1.2, td * 0.5)],
+            m_shell,
+            uv_scale=(2.0, max(1.0, top / 6.0)),
+            parent=grp,
+        )
+        for f in floors:
+            f_boxes_ext, f_boxes_slab = _build_floor_shell_boxes(cx, cz, tw, td, float(f["base_m"]), float(f["height_m"]))
+            top_uv = (cx - tw / 2.0, cz - td / 2.0, tw, td)
+            fn = gb.node_multi_prim(
+                f["node"],
+                [(f_boxes_ext, m_floor_ext, (2.0, 1.0), None), (f_boxes_slab, m_floor_slab, (1.0, 1.0), top_uv)],
+                visible=False,
+                parent=grp,
+            )
+            y_top_slab = float(f["base_m"]) + float(f["height_m"]) - 0.18
+            for u in units_by_bf.get((bl["key"], f["key"]), []):
+                ax_info = axes_cfg.get(u["axis"], {})
+                poly_rel = ax_info.get("polygon_m")
+                if poly_rel and len(poly_rel) >= 3:
+                    poly_world = [(cx + float(p[0]), cz + float(p[1])) for p in poly_rel]
+                    gb.node_flat_polygon(u["node"], poly_world, y_top_slab, m_unit, visible=False, parent=fn)
+                else:
+                    qx, qz = QUADRANT[axes_order.index(u["axis"]) % 4]
+                    ux = cx + qx * (tw / 2.0 - UNIT_W / 2.0 - 1.5)
+                    uz = cz + qz * (td / 2.0 - UNIT_W / 2.0 - 1.5)
+                    quad = [
+                        (ux - UNIT_W / 2.0, uz - UNIT_W / 2.0),
+                        (ux + UNIT_W / 2.0, uz - UNIT_W / 2.0),
+                        (ux + UNIT_W / 2.0, uz + UNIT_W / 2.0),
+                        (ux - UNIT_W / 2.0, uz + UNIT_W / 2.0),
+                    ]
+                    gb.node_flat_polygon(u["node"], quad, y_top_slab, m_unit, visible=False, parent=fn)
+
+    for z in behavior.get("zones", []):
+        cx, _, cz = z.get("label_anchor_m", [0.0, 0.0, 0.0])
+        lots = units_by_zone.get(z["key"], [])
+        cz_cfg = cfg_zones.get(z["key"], {})
+        cfg_units = {str(u["unit_code"]).strip().upper(): u for u in cz_cfg.get("units", [])}
+        grp = gb.node(z["node"])
+        houses, shells = [], []
+        cols = max(1, min(len(lots), 4))
+        for i, u in enumerate(lots):
+            cu = cfg_units.get(u["unit_code"], {})
+            if cu.get("center_m") and cu.get("size_m"):
+                hx, hz = float(cu["center_m"][0]), float(cu["center_m"][1])
+                lw, ld, lh = [float(v) for v in cu["size_m"]]
+            else:
+                r, c = divmod(i, cols)
+                hx = cx + (c - (cols - 1) / 2.0) * (LOT_W + 2.0)
+                hz = cz + (r - 0.5) * (LOT_D + 4.0)
+                lw, ld, lh = LOT_W, LOT_D, LOT_H
+            houses.append((hx, lh / 2.0, hz, max(1.0, lw - 1.0), lh, max(1.0, ld - 2.0)))
+            houses.append((hx, lh + 0.6, hz, max(0.8, lw - 2.0), 1.2, max(0.8, ld - 4.0)))
+            shells.append((u["node"], (hx, lh / 2.0 + 0.1, hz, lw, lh + 0.2, ld)))
+        if houses:
+            gb.node_boxes_uv(z["node"] + "__MASS", houses, m_house, parent=grp)
+        for uname, box in shells:
+            gb.node_boxes_uv(uname, [box], m_unit, visible=False, parent=grp)
+
+    proj_path = os.path.join(out_dir, behavior["assets"]["project"]["path"])
+    gb.write(proj_path)
+
+    pa = vb.analyze_glb(*vb.read_glb(proj_path))
+    picks: dict[str, list] = {}
+    for u in behavior["units"]:
+        info = pa["nodes"].get(u["node"])
+        if info and info.get("world_aabb"):
+            picks[u["unit_code"]] = info["world_aabb"]
+    return picks
+
+
+def _build_context_from_behavior(behavior: dict, out_dir: str, osm_ctx: dict | None = None) -> None:
+    if not behavior["assets"].get("context"):
+        return
+    gb = RichGlbBuilder()
+    m_bld = gb.material([0.72, 0.72, 0.74, 0.35], roughness=0.9)
+    m_road = gb.material([0.35, 0.36, 0.38, 1.0], roughness=0.95)
+    m_water = gb.material([0.35, 0.60, 0.85, 1.0], roughness=0.2)
+    m_park = gb.material([0.45, 0.65, 0.35, 1.0], roughness=0.95)
+
+    bounds = behavior["camera"]["constraints"]["bounds_m"]
+    span = max(bounds["max_x"] - bounds["min_x"], bounds["max_z"] - bounds["min_z"])
+    origin = behavior["origin_geo"]
+    parcel_lnglat = (behavior.get("map_base") or {}).get("parcel_polygon_lnglat") or []
+    parcel_xz = [vb.lnglat_to_xz(p[0], p[1], origin) for p in parcel_lnglat] if len(parcel_lnglat) >= 3 else []
+
+    blds, roads, water, park = [], [], [], []
+    if osm_ctx:
+        for b in osm_ctx.get("buildings", []):
+            poly = b.get("polygon_m") or []
+            if not poly:
+                continue
+            if parcel_xz and any(vb.point_in_polygon((float(p[0]), float(p[1])), parcel_xz) for p in poly):
+                continue
+            xs = [float(p[0]) for p in poly]
+            zs = [float(p[1]) for p in poly]
+            h = float(b.get("height_m", 14.0))
+            blds.append(((min(xs) + max(xs)) / 2.0, h / 2.0, (min(zs) + max(zs)) / 2.0, max(4.0, max(xs) - min(xs)), h, max(4.0, max(zs) - min(zs))))
+        for r_item in osm_ctx.get("roads", []):
+            pts = r_item.get("points_m") or []
+            w = float(r_item.get("width_m", 8.0))
+            for i in range(len(pts) - 1):
+                x0, z0 = float(pts[i][0]), float(pts[i][1])
+                x1, z1 = float(pts[i + 1][0]), float(pts[i + 1][1])
+                roads.append(((x0 + x1) / 2.0, 0.01, (z0 + z1) / 2.0, max(w, abs(x1 - x0)), 0.02, max(w, abs(z1 - z0))))
+        for wt in osm_ctx.get("water", []):
+            cx, cz = wt.get("center_m", [0.0, 0.0])
+            sx, sz = wt.get("size_m", [40.0, 20.0])
+            water.append((float(cx), 0.005, float(cz), float(sx), 0.01, float(sz)))
+        for pk in osm_ctx.get("park", []):
+            cx, cz = pk.get("center_m", [0.0, 0.0])
+            sx, sz = pk.get("size_m", [40.0, 40.0])
+            park.append((float(cx), 0.01, float(cz), float(sx), 0.02, float(sz)))
+
+    if not blds:
+        r = span * 0.8
+        for i in range(24):
+            ang = i / 24.0 * 6.283185
+            blds.append((math.cos(ang) * r, 6.0 + (i % 5) * 2.0, math.sin(ang) * r, 14.0, 12.0 + (i % 5) * 4.0, 14.0))
+    if not roads:
+        r = span * 0.8
+        roads = [(0.0, 0.01, -r * 0.65, span * 2.2, 0.02, 12.0), (r * 0.65, 0.01, 0.0, 12.0, 0.02, span * 2.2)]
+    if not water:
+        r = span * 0.8
+        water = [(-r * 0.7, 0.005, r * 0.7, span * 0.5, 0.01, span * 0.35)]
+    if not park:
+        r = span * 0.8
+        park = [(r * 0.7, 0.01, r * 0.7, span * 0.4, 0.02, span * 0.4)]
+
+    gb.node_boxes_uv("CONTEXT__buildings", blds, m_bld, extras={"layer": "surrounding_buildings"})
+    gb.node_boxes_uv("CONTEXT__roads", roads, m_road)
+    gb.node_boxes_uv("CONTEXT__water", water, m_water)
+    gb.node_boxes_uv("CONTEXT__park", park, m_park)
+    gb.write(os.path.join(out_dir, behavior["assets"]["context"]["path"]))
+
+
+def _ensure_supporting_images(behavior: dict, out_dir: str) -> list[str]:
+    written: list[str] = []
+    os.makedirs(os.path.join(out_dir, "layouts"), exist_ok=True)
+    os.makedirs(os.path.join(out_dir, "amenities"), exist_ok=True)
+    for _p, key, val in vb.walk(behavior):
+        if key in ("image", "layout_image") and isinstance(val, str):
+            full = os.path.join(out_dir, val)
+            if not os.path.isfile(full):
+                pat = "amenity" if val.startswith("amenities/") else "layout"
+                _atomic_write_bytes(full, make_clean_png(64, 64, pat))
+                written.append(val)
+    return written
+
+
+def _strip_preview_media_refs(behavior: dict) -> dict:
+    for b in behavior.get("buildings") or []:
+        for fl in b.get("floors") or []:
+            fl.pop("layout_image", None)
+    for z in behavior.get("zones") or []:
+        z.pop("layout_image", None)
+    for u in behavior.get("units") or []:
+        u.pop("layout", None)
+    am = behavior.get("amenities")
+    if isinstance(am, dict):
+        for item in am.get("items") or []:
+            item.pop("image", None)
+    return behavior
+
+
+def finalize_bundle(
+    behavior: dict,
+    out_dir: str,
+    cfg: dict | None = None,
+    osm_ctx: dict | None = None,
+    with_preview_media: bool = False,
+) -> dict:
+    os.makedirs(out_dir, exist_ok=True)
+    if not with_preview_media:
+        _strip_preview_media_refs(behavior)
+    picks = _build_project_from_behavior(behavior, out_dir, cfg=cfg)
+    _build_context_from_behavior(behavior, out_dir, osm_ctx=osm_ctx)
+
+    for u in behavior["units"]:
+        if u["unit_code"] in picks:
+            u["pick_aabb_m"] = picks[u["unit_code"]]
+
+    created_imgs = _ensure_supporting_images(behavior, out_dir) if with_preview_media else []
+    bp = os.path.join(out_dir, "behavior.json")
+    _atomic_write_json(bp, behavior)
+    behavior = vb._refresh_assets(out_dir)
+
+    rep = vb.validate_bundle(bp)
+    ok = (len(rep.errors) == 0 and len(rep.warnings) == 0)
+    validation_payload = {
+        "ok": ok,
+        "errors": rep.errors,
+        "warnings": rep.warnings,
+        "measurements": rep.measurements,
+    }
+    _atomic_write_json(os.path.join(out_dir, "validation-report.json"), validation_payload)
+
+    slug = (behavior.get("project_ref") or {}).get("slug") or os.path.basename(out_dir)
+    zip_res = package_cms_zip.package_bundle_zip(
+        out_dir,
+        os.path.join(out_dir, f"{slug}-bundle.zip"),
+        with_preview_media=with_preview_media,
+    )
+
+    build_report = {
+        "slug": slug,
+        "generated_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+        "with_preview_media": bool(with_preview_media),
+        "unit_count": len(behavior.get("units", [])),
+        "building_count": len(behavior.get("buildings", [])),
+        "zone_count": len(behavior.get("zones", [])),
+        "created_images": created_imgs,
+        "measurements": rep.measurements,
+        "zip_file": f"{slug}-bundle.zip",
+        "zip_files": zip_res.get("files", []),
+        "zip_bytes": zip_res.get("zip_bytes", 0),
+        "validation_ok": ok and zip_res.get("ok", False),
+    }
+    _atomic_write_json(os.path.join(out_dir, "build-report.json"), build_report)
+    return {
+        "ok": build_report["validation_ok"],
+        "out_dir": out_dir,
+        "zip_path": os.path.join(out_dir, f"{slug}-bundle.zip"),
+        "build_report": build_report,
+        "validation_report": validation_payload,
+    }
+
+
+def _cfg_from_intake_dir(intake_dir: str) -> dict:
+    def _load(fn: str, default):
+        p = os.path.join(intake_dir, fn)
+        if not os.path.isfile(p):
+            return default
+        with open(p, encoding="utf-8") as fh:
+            return json.load(fh)
+
+    project = _load("project.json", {})
+    units = _load("units.json", [])
+    b_raw = _load("buildings.json", {})
+    osm = _load("osm_context.json", {})
+    manifest = _load("intake-manifest.json", {})
+
+    slug = project.get("slug") or manifest.get("slug") or os.path.basename(intake_dir)
+    typology = manifest.get("typology") or ("lowrise" if any(u.get("zone") for u in units) else "highrise")
+    lat = float(project.get("latitude") or (manifest.get("origin_geo") or {}).get("lat") or 21.0285)
+    lng = float(project.get("longitude") or (manifest.get("origin_geo") or {}).get("lng") or 105.8542)
+
+    cfg: dict = {
+        "slug": slug,
+        "name": project.get("display_name") or project.get("name") or slug,
+        "developer": project.get("investor_name") or "PropTech",
+        "typology": typology,
+        "meta_kind": "production",
+        "origin_geo": {"lat": lat, "lng": lng, "timezone": "Asia/Ho_Chi_Minh"},
+        "osm_context": osm,
+    }
+    if typology in ("highrise", "mixed"):
+        by_b: dict[str, list[dict]] = {}
+        for u in units:
+            if u.get("building"):
+                by_b.setdefault(u["building"], []).append(u)
+        buildings_cfg = []
+        for idx, (bkey, bl_units) in enumerate(sorted(by_b.items())):
+            floors_seen = sorted({str(u["floor"]) for u in bl_units})
+            axes_seen = sorted({str(u["axis"]) for u in bl_units})
+            floors = [{"key": fk, "label": f"Tầng {fk}", "base_m": round(fi * 3.3, 2), "height_m": 3.3} for fi, fk in enumerate(floors_seen)]
+            axes = [{"key": ak, "label": f"Trục {ak}"} for ak in axes_seen]
+            buildings_cfg.append({"key": bkey, "label": f"Toà {bkey}", "center_m": [(-40.0 + idx * 80.0), 0.0], "floors": floors, "axes": axes})
+        cfg["buildings"] = buildings_cfg
+    if typology in ("lowrise", "mixed"):
+        by_z: dict[str, list[dict]] = {}
+        for u in units:
+            if u.get("zone"):
+                by_z.setdefault(u["zone"], []).append(u)
+        cfg["zones"] = [
+            {"key": zk, "label": f"Phân khu {zk}", "center_m": [(-50.0 + zi * 100.0), 0.0], "units": z_units}
+            for zi, (zk, z_units) in enumerate(sorted(by_z.items()))
+        ]
+    return cfg
+
+
+def generate_from_config(config_or_intake_path: str, out_dir: str, with_preview_media: bool = False) -> dict:
+    if os.path.isdir(config_or_intake_path):
+        cfg = _cfg_from_intake_dir(config_or_intake_path)
+    else:
+        with open(config_or_intake_path, encoding="utf-8") as fh:
+            cfg = json.load(fh)
+    behavior = _default_behavior_skeleton(cfg, with_preview_media=with_preview_media)
+    return finalize_bundle(behavior, out_dir, cfg=cfg, osm_ctx=cfg.get("osm_context"), with_preview_media=with_preview_media)
+
+
+def rebuild_from_behavior_dir(bundle_dir: str, with_preview_media: bool = False) -> dict:
+    bp = os.path.join(bundle_dir, "behavior.json")
+    with open(bp, encoding="utf-8") as fh:
+        behavior = json.load(fh)
+    return finalize_bundle(behavior, bundle_dir, with_preview_media=with_preview_media)
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("source", help="Đường dẫn file config JSON hoặc thư mục intake (từ fetch_project_inputs.py)")
+    ap.add_argument("--out", required=True, help="Thư mục xuất gói 3D chuẩn")
+    ap.add_argument("--with-preview-media", action="store_true", help="Sinh kèm ảnh xem trước 2D rời (layouts/, amenities/) cho bản demo không có CMS")
+    ap.add_argument("--json", action="store_true", help="In JSON kết quả")
+    args = ap.parse_args(argv)
+
+    res = generate_from_config(args.source, os.path.abspath(args.out), with_preview_media=args.with_preview_media)
+    if args.json:
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+    else:
+        m = res["validation_report"]["measurements"]
+        print("Sinh gói %s -> ok=%s, project=%s tris, draw_calls=%s, zip=%s (%d bytes)" % (
+            res["out_dir"], res["ok"],
+            m.get("project", {}).get("triangles"),
+            m.get("total", {}).get("draw_calls_visible"),
+            os.path.basename(res["zip_path"]),
+            res["build_report"]["zip_bytes"],
+        ))
+    return 0 if res["ok"] else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

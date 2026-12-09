@@ -1,0 +1,660 @@
+{
+  "schema_version": "1.0",
+  "project_ref": {
+    "slug": "example-lowrise",
+    "name": "Ví dụ Khu thấp tầng liền kề & biệt thự",
+    "developer": "Chủ đầu tư mẫu"
+  },
+  "origin_geo": {
+    "lat": 10.7769,
+    "lng": 106.7009,
+    "timezone": "Asia/Ho_Chi_Minh"
+  },
+  "assets": {
+    "project": {
+      "path": "project.glb",
+      "sha256": "c94d6d12d8496161ad322488e0bf956170822009841bf81ea70dae060a69f630",
+      "bytes": 54376,
+      "triangles": 540
+    },
+    "context": {
+      "path": "context.glb",
+      "sha256": "7086b92c7d71144ee0987ac2b11f316d6e54dab5030bfe6236c883c31443d09f",
+      "bytes": 27248,
+      "triangles": 336
+    },
+    "ground": {
+      "map": null,
+      "satellite": null
+    }
+  },
+  "camera": {
+    "initial": {
+      "position_m": [
+        0,
+        150,
+        220
+      ],
+      "target_m": [
+        0,
+        0,
+        0
+      ],
+      "fov_deg": 45,
+      "pitch_deg": 55.7,
+      "bearing_deg": 0.0,
+      "duration_ms": 0
+    },
+    "constraints": {
+      "min_pitch_deg": 10,
+      "max_pitch_deg": 80,
+      "min_distance_m": 25,
+      "max_distance_m": 1800,
+      "bounds_m": {
+        "min_x": -150,
+        "max_x": 150,
+        "min_z": -110,
+        "max_z": 110
+      }
+    },
+    "north_bearing_deg": 0,
+    "auto_rotate": {
+      "enabled_default": false,
+      "deg_per_s": 4,
+      "center_m": [
+        0,
+        20,
+        0
+      ]
+    },
+    "collapse_distance_m": 1200,
+    "collapse_pin_m": [
+      0,
+      40,
+      0
+    ],
+    "mode_2d_pitch_deg": 0
+  },
+  "typology": "lowrise",
+  "zones": [
+    {
+      "key": "LK1",
+      "label": "Phân khu Liền kề 1",
+      "node": "ZONE__LK1",
+      "focus_camera": {
+        "position_m": [
+          -60.0,
+          70,
+          100
+        ],
+        "target_m": [
+          -60.0,
+          0,
+          0
+        ],
+        "fov_deg": 45,
+        "pitch_deg": 55.0,
+        "bearing_deg": 0.0,
+        "duration_ms": 1200
+      },
+      "label_anchor_m": [
+        -60.0,
+        14.0,
+        0.0
+      ]
+    },
+    {
+      "key": "BT2",
+      "label": "Phân khu Biệt thự 2",
+      "node": "ZONE__BT2",
+      "focus_camera": {
+        "position_m": [
+          60.0,
+          70,
+          100
+        ],
+        "target_m": [
+          60.0,
+          0,
+          0
+        ],
+        "fov_deg": 45,
+        "pitch_deg": 55.0,
+        "bearing_deg": 0.0,
+        "duration_ms": 1200
+      },
+      "label_anchor_m": [
+        60.0,
+        14.0,
+        0.0
+      ]
+    }
+  ],
+  "units": [
+    {
+      "unit_code": "LK1-01",
+      "node": "UNIT__LK1-01",
+      "kind": "townhouse",
+      "zone": "LK1",
+      "pick_aabb_m": [
+        [
+          -79.0,
+          0.0,
+          -14.0
+        ],
+        [
+          -71.0,
+          7.7,
+          -2.0
+        ]
+      ],
+      "vr360_path": null
+    },
+    {
+      "unit_code": "LK1-02",
+      "node": "UNIT__LK1-02",
+      "kind": "townhouse",
+      "zone": "LK1",
+      "pick_aabb_m": [
+        [
+          -69.0,
+          0.0,
+          -14.0
+        ],
+        [
+          -61.0,
+          7.7,
+          -2.0
+        ]
+      ],
+      "vr360_path": null
+    },
+    {
+      "unit_code": "LK1-03",
+      "node": "UNIT__LK1-03",
+      "kind": "townhouse",
+      "zone": "LK1",
+      "pick_aabb_m": [
+        [
+          -59.0,
+          0.0,
+          -14.0
+        ],
+        [
+          -51.0,
+          7.7,
+          -2.0
+        ]
+      ],
+      "vr360_path": null
+    },
+    {
+      "unit_code": "LK1-04",
+      "node": "UNIT__LK1-04",
+      "kind": "townhouse",
+      "zone": "LK1",
+      "pick_aabb_m": [
+        [
+          -49.0,
+          0.0,
+          -14.0
+        ],
+        [
+          -41.0,
+          7.7,
+          -2.0
+        ]
+      ],
+      "vr360_path": null
+    },
+    {
+      "unit_code": "LK1-05",
+      "node": "UNIT__LK1-05",
+      "kind": "townhouse",
+      "zone": "LK1",
+      "pick_aabb_m": [
+        [
+          -79.0,
+          0.0,
+          2.0
+        ],
+        [
+          -71.0,
+          7.7,
+          14.0
+        ]
+      ],
+      "vr360_path": null
+    },
+    {
+      "unit_code": "LK1-06",
+      "node": "UNIT__LK1-06",
+      "kind": "townhouse",
+      "zone": "LK1",
+      "pick_aabb_m": [
+        [
+          -69.0,
+          0.0,
+          2.0
+        ],
+        [
+          -61.0,
+          7.7,
+          14.0
+        ]
+      ],
+      "vr360_path": null
+    },
+    {
+      "unit_code": "LK1-07",
+      "node": "UNIT__LK1-07",
+      "kind": "townhouse",
+      "zone": "LK1",
+      "pick_aabb_m": [
+        [
+          -59.0,
+          0.0,
+          2.0
+        ],
+        [
+          -51.0,
+          7.7,
+          14.0
+        ]
+      ],
+      "vr360_path": null
+    },
+    {
+      "unit_code": "LK1-08",
+      "node": "UNIT__LK1-08",
+      "kind": "townhouse",
+      "zone": "LK1",
+      "pick_aabb_m": [
+        [
+          -49.0,
+          0.0,
+          2.0
+        ],
+        [
+          -41.0,
+          7.7,
+          14.0
+        ]
+      ],
+      "vr360_path": null
+    },
+    {
+      "unit_code": "BT2-01",
+      "node": "UNIT__BT2-01",
+      "kind": "villa",
+      "zone": "BT2",
+      "pick_aabb_m": [
+        [
+          41.0,
+          0.0,
+          -14.0
+        ],
+        [
+          49.0,
+          7.7,
+          -2.0
+        ]
+      ],
+      "vr360_path": null
+    },
+    {
+      "unit_code": "BT2-02",
+      "node": "UNIT__BT2-02",
+      "kind": "villa",
+      "zone": "BT2",
+      "pick_aabb_m": [
+        [
+          51.0,
+          0.0,
+          -14.0
+        ],
+        [
+          59.0,
+          7.7,
+          -2.0
+        ]
+      ],
+      "vr360_path": null
+    },
+    {
+      "unit_code": "BT2-03",
+      "node": "UNIT__BT2-03",
+      "kind": "villa",
+      "zone": "BT2",
+      "pick_aabb_m": [
+        [
+          61.0,
+          0.0,
+          -14.0
+        ],
+        [
+          69.0,
+          7.7,
+          -2.0
+        ]
+      ],
+      "vr360_path": null
+    },
+    {
+      "unit_code": "BT2-04",
+      "node": "UNIT__BT2-04",
+      "kind": "villa",
+      "zone": "BT2",
+      "pick_aabb_m": [
+        [
+          71.0,
+          0.0,
+          -14.0
+        ],
+        [
+          79.0,
+          7.7,
+          -2.0
+        ]
+      ],
+      "vr360_path": null
+    },
+    {
+      "unit_code": "BT2-05",
+      "node": "UNIT__BT2-05",
+      "kind": "villa",
+      "zone": "BT2",
+      "pick_aabb_m": [
+        [
+          41.0,
+          0.0,
+          2.0
+        ],
+        [
+          49.0,
+          7.7,
+          14.0
+        ]
+      ],
+      "vr360_path": null
+    },
+    {
+      "unit_code": "BT2-06",
+      "node": "UNIT__BT2-06",
+      "kind": "villa",
+      "zone": "BT2",
+      "pick_aabb_m": [
+        [
+          51.0,
+          0.0,
+          2.0
+        ],
+        [
+          59.0,
+          7.7,
+          14.0
+        ]
+      ],
+      "vr360_path": null
+    }
+  ],
+  "sun": {
+    "modes": [
+      "realtime",
+      "day",
+      "night"
+    ],
+    "default_mode": "day",
+    "playback_speed": 0.5,
+    "season_presets": [
+      {
+        "key": "today",
+        "label": "Hôm nay",
+        "month": null,
+        "day": null
+      },
+      {
+        "key": "summer",
+        "label": "Hè 21/6",
+        "month": 6,
+        "day": 21
+      },
+      {
+        "key": "winter",
+        "label": "Đông 21/12",
+        "month": 12,
+        "day": 21
+      }
+    ],
+    "sun_arc": {
+      "enabled_default": false,
+      "hour_marks": [
+        6,
+        9,
+        12,
+        15,
+        18
+      ],
+      "radius_m": 320
+    }
+  },
+  "amenities": {
+    "camera": {
+      "position_m": [
+        0,
+        200,
+        60
+      ],
+      "target_m": [
+        0,
+        0,
+        0
+      ],
+      "fov_deg": 45,
+      "pitch_deg": 16.7,
+      "bearing_deg": 0.0,
+      "duration_ms": 1200
+    },
+    "items": [
+      {
+        "key": "clubhouse",
+        "label": "Clubhouse",
+        "position_m": [
+          0,
+          1,
+          0
+        ],
+        "order": 1,
+        "priority": 1,
+        "icon": "clubhouse"
+      },
+      {
+        "key": "park",
+        "label": "Công viên trung tâm",
+        "position_m": [
+          0,
+          1,
+          -60
+        ],
+        "order": 2,
+        "priority": 2,
+        "icon": "park"
+      },
+      {
+        "key": "tennis",
+        "label": "Sân tennis",
+        "position_m": [
+          0,
+          1,
+          70
+        ],
+        "order": 3,
+        "priority": 3,
+        "icon": "tennis"
+      }
+    ]
+  },
+  "connectivity": {
+    "camera": {
+      "position_m": [
+        0,
+        6000,
+        4000
+      ],
+      "target_m": [
+        0,
+        0,
+        0
+      ],
+      "fov_deg": 50,
+      "pitch_deg": 33.7,
+      "bearing_deg": 0.0,
+      "duration_ms": 2000
+    },
+    "rings_km": [
+      1,
+      3,
+      5,
+      10
+    ],
+    "travel_modes": [
+      "car",
+      "motorbike",
+      "walk"
+    ],
+    "groups": [
+      {
+        "key": "transport",
+        "label": "Giao thông",
+        "points": [
+          {
+            "key": "metro-1",
+            "label": "Ga Metro số 1",
+            "lat": 10.7889,
+            "lng": 106.70490000000001,
+            "priority": 1,
+            "highlight": true
+          },
+          {
+            "key": "ring-road",
+            "label": "Đường vành đai",
+            "lat": 10.7569,
+            "lng": 106.7159,
+            "priority": 2
+          }
+        ]
+      },
+      {
+        "key": "shopping",
+        "label": "Mua sắm",
+        "points": [
+          {
+            "key": "mall-a",
+            "label": "Trung tâm thương mại",
+            "lat": 10.7829,
+            "lng": 106.6919,
+            "priority": 2
+          }
+        ]
+      },
+      {
+        "key": "education",
+        "label": "Giáo dục",
+        "points": [
+          {
+            "key": "school-1",
+            "label": "Trường liên cấp",
+            "lat": 10.7729,
+            "lng": 106.7069,
+            "priority": 1
+          }
+        ]
+      },
+      {
+        "key": "health",
+        "label": "Y tế",
+        "points": [
+          {
+            "key": "hospital-1",
+            "label": "Bệnh viện đa khoa",
+            "lat": 10.7949,
+            "lng": 106.68090000000001,
+            "priority": 3
+          }
+        ]
+      },
+      {
+        "key": "landmark",
+        "label": "Danh thắng",
+        "points": [
+          {
+            "key": "lake-1",
+            "label": "Hồ công viên",
+            "lat": 10.7469,
+            "lng": 106.6909,
+            "priority": 2
+          }
+        ]
+      }
+    ],
+    "tour": {
+      "enabled": true,
+      "order": [
+        "metro-1",
+        "mall-a",
+        "school-1",
+        "lake-1"
+      ],
+      "dwell_s": 4
+    }
+  },
+  "quality_tiers": {
+    "high": {
+      "load_context": true,
+      "shadows": true,
+      "max_pixel_ratio": 2,
+      "antialias": true,
+      "max_texture_px": 2048,
+      "fallback_2d_when_no_gpu": true
+    },
+    "medium": {
+      "load_context": true,
+      "shadows": false,
+      "max_pixel_ratio": 1.5,
+      "antialias": true,
+      "max_texture_px": 1024,
+      "fallback_2d_when_no_gpu": true
+    },
+    "low": {
+      "load_context": false,
+      "shadows": false,
+      "max_pixel_ratio": 1,
+      "antialias": false,
+      "max_texture_px": 512,
+      "fallback_2d_when_no_gpu": true
+    }
+  },
+  "live_data": {
+    "match_rule": "normalize_unit_code",
+    "color_modes": [
+      "available_only",
+      "all_statuses"
+    ],
+    "default_color_mode": "available_only",
+    "refresh_s": 60,
+    "unmatched_label": "Chưa mở bán"
+  },
+  "share": {
+    "unit_query_param": "can"
+  },
+  "meta": {
+    "generated_at": "2026-12-03T00:00:00+07:00",
+    "generator": "proptech-3d-bundle example (hand-authored)",
+    "source_images": [
+      "masterplan/TMB_tong.png",
+      "masterplan/TMB_tien_ich.png"
+    ],
+    "notes": "Ví dụ: chọn phân khu → chọn lô trên lưới → thẻ căn. Số liệu không phải dự án thật.",
+    "kind": "example"
+  }
+}

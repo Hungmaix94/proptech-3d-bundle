@@ -1,0 +1,1279 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://proptech-3d.example.org/schemas/proptech-3d-bundle/behavior-1.1.json",
+  "title": "PropTech 3D Bundle — behavior.json (schema_version 1.x)",
+  "description": "Hợp đồng hành vi 3D dùng chung cho Web (Three.js/MapLibre) và Mobile (flutter_scene 0.24.6 / Flutter GPU). Chỉ mô tả hình học, camera, nắng, tiện ích, kết nối và bảng mã căn. CẤM mọi dữ liệu sống (giá, trạng thái, số căn còn) — lấy từ API PropTech lúc chạy. Gốc toạ độ (0,0,0) = origin_geo; +X Đông, +Y lên, +Z Nam; đơn vị mét. | 1.1 (MINOR, appsale-map3d-osm-bundle D4): thêm khối tuỳ chọn map_base (nền OpenStreetMap/MapLibre) và meta.kind.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "project_ref",
+    "origin_geo",
+    "assets",
+    "camera",
+    "typology",
+    "units",
+    "sun",
+    "quality_tiers"
+  ],
+  "not": {
+    "anyOf": [
+      {
+        "required": [
+          "price"
+        ]
+      },
+      {
+        "required": [
+          "status"
+        ]
+      },
+      {
+        "required": [
+          "available_count"
+        ]
+      },
+      {
+        "required": [
+          "slice_y_m"
+        ]
+      }
+    ]
+  },
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+$",
+      "description": "\"MAJOR.MINOR\". Ứng dụng chỉ xét MAJOR (lớn hơn bản hỗ trợ → báo cập nhật app). MINOR chỉ thêm trường không bắt buộc."
+    },
+    "project_ref": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "slug"
+      ],
+      "properties": {
+        "slug": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]*$",
+          "description": "Slug dự án trong App Sale (dùng để gọi API /map/, /constants/). KHÔNG ghi URL theo môi trường."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "developer": {
+          "type": "string"
+        }
+      }
+    },
+    "origin_geo": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "lat",
+        "lng",
+        "timezone"
+      ],
+      "properties": {
+        "lat": {
+          "type": "number",
+          "minimum": -90,
+          "maximum": 90
+        },
+        "lng": {
+          "type": "number",
+          "minimum": -180,
+          "maximum": 180
+        },
+        "timezone": {
+          "type": "string",
+          "pattern": "^[A-Za-z_]+/[A-Za-z_+-]+(/[A-Za-z_+-]+)?$",
+          "description": "IANA, ví dụ Asia/Ho_Chi_Minh — dùng tính vị trí mặt trời thật."
+        },
+        "altitude_m": {
+          "type": "number"
+        }
+      }
+    },
+    "assets": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "project"
+      ],
+      "properties": {
+        "project": {
+          "$ref": "#/$defs/glb_asset"
+        },
+        "context": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/glb_asset"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Lớp bối cảnh (OSM) — tuỳ chọn, máy yếu bỏ qua."
+        },
+        "ground": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "map": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/ground_image"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "satellite": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/ground_image"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    "camera": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "initial",
+        "constraints",
+        "north_bearing_deg",
+        "auto_rotate",
+        "collapse_distance_m"
+      ],
+      "properties": {
+        "initial": {
+          "$ref": "#/$defs/camera_pose"
+        },
+        "constraints": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "min_pitch_deg",
+            "max_pitch_deg",
+            "min_distance_m",
+            "max_distance_m",
+            "bounds_m"
+          ],
+          "properties": {
+            "min_pitch_deg": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 85
+            },
+            "max_pitch_deg": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 85,
+              "description": "≤ 85 để camera không chúi xuống dưới mặt đất."
+            },
+            "min_distance_m": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "max_distance_m": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "bounds_m": {
+              "$ref": "#/$defs/bounds_m",
+              "description": "Giới hạn kéo tâm camera — không bay khỏi khu đất."
+            }
+          }
+        },
+        "north_bearing_deg": {
+          "type": "number",
+          "minimum": 0,
+          "exclusiveMaximum": 360,
+          "description": "Hướng camera khi bấm 'về Bắc'. Mô hình LUÔN căn Bắc thật (−Z = Bắc) nên mặc định 0."
+        },
+        "auto_rotate": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "enabled_default",
+            "deg_per_s",
+            "center_m"
+          ],
+          "properties": {
+            "enabled_default": {
+              "type": "boolean"
+            },
+            "deg_per_s": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 30
+            },
+            "center_m": {
+              "$ref": "#/$defs/vec3"
+            }
+          }
+        },
+        "collapse_distance_m": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Vượt khoảng cách này → gom thành ghim dự án bấm để bay lại."
+        },
+        "collapse_pin_m": {
+          "$ref": "#/$defs/vec3",
+          "description": "Vị trí ghim dự án khi gom (mặc định tâm bounds)."
+        },
+        "mode_2d_pitch_deg": {
+          "type": "number",
+          "const": 0,
+          "description": "Chuyển 2D = pitch 0°. Khoá cứng để Web/Mobile giống nhau."
+        }
+      }
+    },
+    "typology": {
+      "type": "string",
+      "enum": [
+        "highrise",
+        "lowrise",
+        "mixed"
+      ]
+    },
+    "buildings": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/building"
+      }
+    },
+    "zones": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/zone"
+      }
+    },
+    "units": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/unit"
+      }
+    },
+    "sun": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "modes",
+        "default_mode",
+        "season_presets",
+        "sun_arc"
+      ],
+      "properties": {
+        "modes": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": [
+              "realtime",
+              "day",
+              "night"
+            ]
+          }
+        },
+        "default_mode": {
+          "type": "string",
+          "enum": [
+            "realtime",
+            "day",
+            "night"
+          ]
+        },
+        "playback_speed": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Giờ mô phỏng trôi mỗi giây thật khi bấm phát."
+        },
+        "season_presets": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "key",
+              "label",
+              "month",
+              "day"
+            ],
+            "properties": {
+              "key": {
+                "type": "string",
+                "enum": [
+                  "today",
+                  "summer",
+                  "winter",
+                  "spring",
+                  "autumn"
+                ]
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1
+              },
+              "month": {
+                "oneOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 12
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "null = lấy ngày hôm nay."
+              },
+              "day": {
+                "oneOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 31
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "sun_arc": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "enabled_default",
+            "hour_marks"
+          ],
+          "properties": {
+            "enabled_default": {
+              "type": "boolean"
+            },
+            "hour_marks": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 23
+              }
+            },
+            "radius_m": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          }
+        }
+      }
+    },
+    "amenities": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "camera",
+        "items"
+      ],
+      "properties": {
+        "camera": {
+          "$ref": "#/$defs/camera_pose"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "key",
+              "label",
+              "position_m",
+              "order",
+              "priority"
+            ],
+            "properties": {
+              "key": {
+                "$ref": "#/$defs/key"
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1
+              },
+              "position_m": {
+                "$ref": "#/$defs/vec3"
+              },
+              "order": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Số thứ tự hiển thị trên nhãn."
+              },
+              "priority": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 5,
+                "description": "1 = luôn hiện; 5 = ẩn trước khi chồng nhãn."
+              },
+              "icon": {
+                "type": "string"
+              },
+              "image": {
+                "$ref": "#/$defs/relative_path"
+              },
+              "description": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    "connectivity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "camera",
+        "rings_km",
+        "groups"
+      ],
+      "properties": {
+        "camera": {
+          "$ref": "#/$defs/camera_pose"
+        },
+        "rings_km": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          }
+        },
+        "groups": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "key",
+              "label",
+              "points"
+            ],
+            "properties": {
+              "key": {
+                "type": "string",
+                "enum": [
+                  "transport",
+                  "shopping",
+                  "education",
+                  "health",
+                  "landmark"
+                ]
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1
+              },
+              "points": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "key",
+                    "label",
+                    "lat",
+                    "lng",
+                    "priority"
+                  ],
+                  "description": "CHỈ điểm. Tuyến đường + thời gian đi lấy lúc chạy qua BFF map3d-directions.",
+                  "properties": {
+                    "key": {
+                      "$ref": "#/$defs/key"
+                    },
+                    "label": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "lat": {
+                      "type": "number",
+                      "minimum": -90,
+                      "maximum": 90
+                    },
+                    "lng": {
+                      "type": "number",
+                      "minimum": -180,
+                      "maximum": 180
+                    },
+                    "priority": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 5
+                    },
+                    "highlight": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "travel_modes": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": [
+              "car",
+              "motorbike",
+              "walk"
+            ]
+          }
+        },
+        "tour": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "enabled",
+            "order"
+          ],
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "order": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/key"
+              },
+              "description": "Danh sách key điểm kết nối theo thứ tự tham quan."
+            },
+            "dwell_s": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          }
+        }
+      }
+    },
+    "quality_tiers": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "high",
+        "medium",
+        "low"
+      ],
+      "properties": {
+        "high": {
+          "$ref": "#/$defs/quality_tier"
+        },
+        "medium": {
+          "$ref": "#/$defs/quality_tier"
+        },
+        "low": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/quality_tier"
+            },
+            {
+              "properties": {
+                "load_context": {
+                  "const": false
+                },
+                "shadows": {
+                  "const": false
+                },
+                "fallback_2d_when_no_gpu": {
+                  "const": true
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "live_data": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "match_rule": {
+          "type": "string",
+          "const": "normalize_unit_code",
+          "description": "Ghép mã: bỏ mọi khoảng trắng + viết hoa (như normalizeUnitCode của web)."
+        },
+        "color_modes": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": [
+              "available_only",
+              "all_statuses"
+            ]
+          }
+        },
+        "default_color_mode": {
+          "type": "string",
+          "enum": [
+            "available_only",
+            "all_statuses"
+          ]
+        },
+        "refresh_s": {
+          "type": "integer",
+          "minimum": 10
+        },
+        "unmatched_label": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Mã không khớp API → tô xám với nhãn này (mặc định 'Chưa mở bán')."
+        }
+      }
+    },
+    "share": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "unit_query_param": {
+          "type": "string",
+          "const": "can",
+          "description": "Chia sẻ link căn: ?can=<unit_code>."
+        }
+      }
+    },
+    "meta": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "generated_at": {
+          "type": "string"
+        },
+        "generator": {
+          "type": "string"
+        },
+        "source_images": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Trích dẫn ảnh gốc (mặt bằng tổng, mặt bằng tầng, phối cảnh) đã dùng để đo toạ độ."
+        },
+        "notes": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "example",
+            "production"
+          ],
+          "description": "1.1 — 'example' = gói mẫu hộp (không cần ảnh mặt dựng); thiếu hoặc 'production' = gói thật: BLDG__*__SHELL bắt buộc có baseColorTexture (D7, L3)."
+        }
+      }
+    },
+    "map_base": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "style_url",
+        "parcel_polygon_lnglat"
+      ],
+      "description": "1.1 — nền bản đồ đường phố thật (MapLibre + OpenStreetMap). Vòng km lấy từ connectivity.rings_km, KHÔNG khai lại ở đây.",
+      "properties": {
+        "style_url": {
+          "type": "string",
+          "pattern": "^https://",
+          "description": "Style vector MapLibre, chỉ https (mặc định https://tiles.openfreemap.org/styles/liberty)."
+        },
+        "parcel_polygon_lnglat": {
+          "type": "array",
+          "minItems": 3,
+          "items": {
+            "$ref": "#/$defs/lnglat"
+          },
+          "description": "Ranh lô đất; origin_geo phải nằm trong; nhà OSM có tâm trong lô bị ẩn (D6)."
+        },
+        "ground_corners_lnglat": {
+          "type": "array",
+          "minItems": 4,
+          "maxItems": 4,
+          "items": {
+            "$ref": "#/$defs/lnglat"
+          },
+          "description": "Tuỳ chọn, chỉ để validator đối chiếu khung DECOR__ground (NW, NE, SE, SW; lệch ≤ 0,5 m)."
+        },
+        "map_camera": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "center_lnglat",
+            "zoom",
+            "pitch",
+            "bearing"
+          ],
+          "properties": {
+            "center_lnglat": {
+              "$ref": "#/$defs/lnglat"
+            },
+            "zoom": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 24
+            },
+            "pitch": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 85
+            },
+            "bearing": {
+              "type": "number",
+              "minimum": -360,
+              "maximum": 360
+            }
+          },
+          "description": "Góc nhìn tổng của MapLibre; center cách origin_geo ≤ 2 km."
+        }
+      }
+    }
+  },
+  "$defs": {
+    "key": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"
+    },
+    "node_name": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]+$"
+    },
+    "vec3": {
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 3,
+      "items": {
+        "type": "number"
+      }
+    },
+    "vec2": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "items": {
+        "type": "number"
+      }
+    },
+    "relative_path": {
+      "type": "string",
+      "pattern": "^(?![A-Za-z][A-Za-z0-9+.-]*:)(?!/)(?!\\.\\./)([^/]+/)*[^/]+$",
+      "description": "Đường dẫn TƯƠNG ĐỐI so với behavior.json. Cấm URL tuyệt đối, cấm '/' đầu, cấm '../', cấm localhost."
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "glb_asset": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "sha256",
+        "bytes"
+      ],
+      "properties": {
+        "path": {
+          "$ref": "#/$defs/relative_path"
+        },
+        "sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "triangles": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Số tam giác (tham khảo, validator đo lại từ GLB)."
+        }
+      }
+    },
+    "ground_image": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "corners_m"
+      ],
+      "properties": {
+        "path": {
+          "$ref": "#/$defs/relative_path"
+        },
+        "sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "corners_m": {
+          "type": "array",
+          "minItems": 4,
+          "maxItems": 4,
+          "items": {
+            "$ref": "#/$defs/vec2"
+          },
+          "description": "4 góc [x,z] theo thứ tự TL, TR, BR, BL."
+        }
+      }
+    },
+    "bounds_m": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "min_x",
+        "max_x",
+        "min_z",
+        "max_z"
+      ],
+      "properties": {
+        "min_x": {
+          "type": "number"
+        },
+        "max_x": {
+          "type": "number"
+        },
+        "min_z": {
+          "type": "number"
+        },
+        "max_z": {
+          "type": "number"
+        }
+      }
+    },
+    "camera_pose": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "position_m",
+        "target_m",
+        "fov_deg",
+        "pitch_deg",
+        "bearing_deg"
+      ],
+      "description": "position_m/target_m là nguồn sự thật; pitch_deg (0 = nhìn thẳng từ trên xuống) và bearing_deg (0 = nhìn về Bắc, tăng theo chiều kim đồng hồ) phải khớp (validator kiểm sai số ≤ 1.5°).",
+      "properties": {
+        "position_m": {
+          "$ref": "#/$defs/vec3"
+        },
+        "target_m": {
+          "$ref": "#/$defs/vec3"
+        },
+        "fov_deg": {
+          "type": "number",
+          "minimum": 15,
+          "maximum": 110
+        },
+        "pitch_deg": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 89
+        },
+        "bearing_deg": {
+          "type": "number",
+          "minimum": 0,
+          "exclusiveMaximum": 360
+        },
+        "duration_ms": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Thời gian bay mượt tới góc nhìn này."
+        }
+      }
+    },
+    "view_anchor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "anchor_xz_m",
+        "look_direction_deg"
+      ],
+      "description": "'View từ căn' theo (toà, trục): mắt = (anchor_x, đáy tầng + eye_height_m, anchor_z), nhìn ra hướng ban công.",
+      "properties": {
+        "anchor_xz_m": {
+          "$ref": "#/$defs/vec2"
+        },
+        "look_direction_deg": {
+          "type": "number",
+          "minimum": 0,
+          "exclusiveMaximum": 360
+        },
+        "eye_height_m": {
+          "type": "number",
+          "minimum": 0.5,
+          "maximum": 3,
+          "description": "Mặc định 1.6."
+        },
+        "fov_deg": {
+          "type": "number",
+          "minimum": 30,
+          "maximum": 110
+        },
+        "pitch_range_deg": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+            "type": "number",
+            "minimum": -89,
+            "maximum": 89
+          },
+          "description": "[min,max] góc ngẩng/cúi cho phép khi đứng trong căn."
+        }
+      }
+    },
+    "floor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "key",
+        "label",
+        "node",
+        "base_m",
+        "height_m"
+      ],
+      "properties": {
+        "key": {
+          "$ref": "#/$defs/key",
+          "description": "Đúng key tầng của floor-axis-matrix App Sale."
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1
+        },
+        "node": {
+          "type": "string",
+          "pattern": "^FLOOR__[A-Za-z0-9_-]+__[A-Za-z0-9_-]+$"
+        },
+        "base_m": {
+          "type": "number"
+        },
+        "height_m": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "layout_image": {
+          "$ref": "#/$defs/relative_path",
+          "description": "Ảnh mặt bằng tầng."
+        }
+      }
+    },
+    "axis": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "key",
+        "label",
+        "view_anchor"
+      ],
+      "properties": {
+        "key": {
+          "$ref": "#/$defs/key"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1
+        },
+        "view_anchor": {
+          "$ref": "#/$defs/view_anchor"
+        },
+        "highlight_nodes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/node_name"
+          },
+          "description": "Node mặt đứng để tô nổi cột trục (tuỳ chọn; mặc định bật vỏ UNIT__ của trục)."
+        },
+        "footprint_xz_m": {
+          "type": "array",
+          "minItems": 3,
+          "items": {
+            "$ref": "#/$defs/vec2"
+          },
+          "description": "Đa giác mặt bằng căn của trục (x,z mét, cùng hệ toạ độ project.glb, 1:1 bản vẽ CAD). Tuỳ chọn; dùng để phủ tấm xám căn hết hàng trên mặt sàn cắt khi không có node UNIT__ tương ứng."
+        },
+        "floor_keys": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/key"
+          },
+          "description": "Danh sách key tầng áp dụng footprint_xz_m (tuỳ chọn; mặc định mọi tầng của toà)."
+        }
+      }
+    },
+    "building": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "key",
+        "label",
+        "node",
+        "floors",
+        "axes",
+        "focus_camera",
+        "label_anchor_m"
+      ],
+      "properties": {
+        "key": {
+          "$ref": "#/$defs/key",
+          "description": "Khớp mã toà bán hàng trong App Sale (building_code), ví dụ HH3-A."
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1
+        },
+        "node": {
+          "type": "string",
+          "pattern": "^BLDG__[A-Za-z0-9_-]+$",
+          "description": "Node nhóm toà. Vỏ tổng thể (1 draw call) nằm ở node con <node>__SHELL luôn hiện; FLOOR__ và UNIT__ là con ẩn mặc định."
+        },
+        "floors": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/floor"
+          }
+        },
+        "axes": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/axis"
+          }
+        },
+        "focus_camera": {
+          "$ref": "#/$defs/camera_pose"
+        },
+        "label_anchor_m": {
+          "$ref": "#/$defs/vec3",
+          "description": "Điểm neo nhãn nổi trên đỉnh toà (tên toà, số tầng, số căn còn — số lấy từ API)."
+        }
+      }
+    },
+    "zone": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "key",
+        "label",
+        "focus_camera"
+      ],
+      "properties": {
+        "key": {
+          "$ref": "#/$defs/key",
+          "description": "Khớp phân khu (subdivision) trong App Sale."
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1
+        },
+        "node": {
+          "type": "string",
+          "pattern": "^ZONE__[A-Za-z0-9_-]+$",
+          "description": "Node nhóm phân khu (khối nhà gộp nằm ở <node>__MASS)."
+        },
+        "focus_camera": {
+          "$ref": "#/$defs/camera_pose"
+        },
+        "label_anchor_m": {
+          "$ref": "#/$defs/vec3"
+        },
+        "layout_image": {
+          "$ref": "#/$defs/relative_path",
+          "description": "Ảnh mặt bằng phân khu / lưới chọn lô."
+        }
+      }
+    },
+    "unit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "unit_code",
+        "node",
+        "kind",
+        "pick_aabb_m"
+      ],
+      "properties": {
+        "unit_code": {
+          "type": "string",
+          "pattern": "^[A-Z0-9][A-Z0-9._/-]*$",
+          "description": "Mã căn THẬT từ hệ thống PropTech, đã chuẩn hoá (không khoảng trắng, viết hoa). Chỉ là khoá ghép — giá/trạng thái lấy từ API."
+        },
+        "node": {
+          "type": "string",
+          "pattern": "^UNIT__[A-Za-z0-9_-]+$",
+          "description": "Vỏ chọn ≤ 12 tam giác, extras.visible=false mặc định."
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "apartment",
+            "penthouse",
+            "duplex",
+            "studio",
+            "officetel",
+            "shophouse",
+            "villa",
+            "townhouse",
+            "lot",
+            "other"
+          ]
+        },
+        "building": {
+          "$ref": "#/$defs/key"
+        },
+        "floor": {
+          "$ref": "#/$defs/key"
+        },
+        "axis": {
+          "$ref": "#/$defs/key"
+        },
+        "zone": {
+          "$ref": "#/$defs/key"
+        },
+        "pick_aabb_m": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+            "$ref": "#/$defs/vec3"
+          },
+          "description": "BẮT BUỘC (Gate 3.5 D-4): [min, max] hộp bao của vỏ chọn trong toạ độ gốc origin_geo — cho Mobile chạm bằng CPU không cần đọc hình; validator đối chiếu với hình thật trong GLB (± 0,05 m)."
+        },
+        "focus_camera": {
+          "$ref": "#/$defs/camera_pose",
+          "description": "'Bay tới' riêng; vắng → app tự tính từ pick_aabb_m."
+        },
+        "view_override": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "eye_m",
+            "look_direction_deg"
+          ],
+          "properties": {
+            "eye_m": {
+              "$ref": "#/$defs/vec3"
+            },
+            "look_direction_deg": {
+              "type": "number",
+              "minimum": 0,
+              "exclusiveMaximum": 360
+            },
+            "fov_deg": {
+              "type": "number",
+              "minimum": 30,
+              "maximum": 110
+            }
+          }
+        },
+        "layout": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "image"
+          ],
+          "properties": {
+            "image": {
+              "$ref": "#/$defs/relative_path"
+            },
+            "bbox_norm": {
+              "type": "array",
+              "minItems": 4,
+              "maxItems": 4,
+              "items": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "description": "[x, y, w, h] tỉ lệ 0..1 — vùng căn trên ảnh mặt bằng."
+            }
+          }
+        },
+        "vr360_path": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/relative_path"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "quality_tier": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "load_context",
+        "shadows",
+        "fallback_2d_when_no_gpu"
+      ],
+      "properties": {
+        "load_context": {
+          "type": "boolean"
+        },
+        "shadows": {
+          "type": "boolean"
+        },
+        "max_pixel_ratio": {
+          "type": "number",
+          "minimum": 0.5,
+          "maximum": 3
+        },
+        "antialias": {
+          "type": "boolean"
+        },
+        "max_texture_px": {
+          "type": "integer",
+          "enum": [
+            512,
+            1024,
+            2048
+          ]
+        },
+        "fallback_2d_when_no_gpu": {
+          "type": "boolean"
+        }
+      }
+    },
+    "lnglat": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "items": {
+        "type": "number"
+      },
+      "description": "[lng, lat]"
+    }
+  }
+}

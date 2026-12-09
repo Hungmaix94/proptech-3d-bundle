@@ -1,0 +1,41 @@
+{
+  "slug": "example-highrise",
+  "generated_at": "2026-12-08T18:52:06.235338+00:00",
+  "with_preview_media": false,
+  "unit_count": 48,
+  "building_count": 2,
+  "zone_count": 0,
+  "created_images": [],
+  "measurements": {
+    "project": {
+      "bytes": 197836,
+      "triangles": 1956,
+      "draw_calls_visible": 4,
+      "nodes": 66,
+      "images": 3,
+      "image_bytes": 1049,
+      "unit_shells": 48,
+      "floor_groups": 12
+    },
+    "context": {
+      "bytes": 27296,
+      "triangles": 336,
+      "draw_calls_visible": 4,
+      "nodes": 4,
+      "images": 0,
+      "image_bytes": 0
+    },
+    "total": {
+      "triangles": 2292,
+      "draw_calls_visible": 8
+    }
+  },
+  "zip_file": "example-highrise-bundle.zip",
+  "zip_files": [
+    "behavior.json",
+    "context.glb",
+    "project.glb"
+  ],
+  "zip_bytes": 24673,
+  "validation_ok": true
+}

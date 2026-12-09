@@ -1,0 +1,85 @@
+{
+  "skill_name": "proptech-3d-bundle",
+  "cases": [
+    {
+      "query": "tạo gói 3D chuẩn project.glb, context.glb, behavior.json và file zip cho dự án The Queen",
+      "should_trigger": true
+    },
+    {
+      "query": "chạy validate_bundle.py kiểm tra file zip 3D trước khi upload lên cms_admin",
+      "should_trigger": true
+    },
+    {
+      "query": "cắt tầng cao tầng trên 3D bị mất mặt dựng ngoài và căn hộ hộp dày lệch thị sai so với CAD",
+      "should_trigger": true
+    },
+    {
+      "query": "kéo dữ liệu dự án từ App Sale Public API và OSM Overpass để sinh bundle 3D",
+      "should_trigger": true
+    },
+    {
+      "query": "chuẩn hóa file glb từ Blender/SketchUp sang chuẩn v2 BLDG__/FLOOR__/UNIT__ dùng chung Web và Flutter",
+      "should_trigger": true
+    },
+    {
+      "query": "nâng cấp gói Map3DNative cũ (tower:/lot:) lên chuẩn v2 behavior.json 1.1 có map_base",
+      "should_trigger": true
+    },
+    {
+      "query": "đóng gói bundle.zip cho khối Gói 3D chuẩn trên cms_admin không dính symlink hay .DS_Store",
+      "should_trigger": true
+    },
+    {
+      "query": "dựng tiện ích trường học, sân pickleball, bể bơi resort và khu vui chơi 3 lớp trong Three.js",
+      "should_trigger": true
+    },
+    {
+      "query": "nâng cấp bầu trời ngày, chiều vàng, lên đèn có mây trôi và trăng sao trong map 3D",
+      "should_trigger": true
+    },
+    {
+      "query": "thay cây kẹo mút hình cầu bằng cây nhiều tầng lá multi-puff và dừa ven biển InstancedMesh",
+      "should_trigger": true
+    },
+    {
+      "query": "tối ưu FPS bản đồ 3D đang bị lag trên laptop Intel iGPU xuống dưới 25ms và chia quality tiers",
+      "should_trigger": true
+    },
+    {
+      "query": "làm thế nào chuẩn hóa mã căn HH3A-0501 khớp HH3-A501 và mã BH* khi ghép bảng hàng sống?",
+      "should_trigger": true
+    },
+    {
+      "query": "kiểm tra lỗi UNIT_PICK_AABB_MISMATCH và FLOOR_BASE_MISMATCH trong behavior.json",
+      "should_trigger": true
+    },
+    {
+      "query": "chế độ chất lượng quality=low trên máy yếu xử lý context.glb và fallback 2D như thế nào?",
+      "should_trigger": true
+    },
+    {
+      "query": "sửa lỗi tính chiết khấu và VAT trên phiếu tính giá PTG",
+      "should_trigger": false
+    },
+    {
+      "query": "tối ưu câu query Django ORM tránh N+1 trong danh sách giao dịch ERP",
+      "should_trigger": false
+    },
+    {
+      "query": "chỉnh CSS responsive thanh sidebar và bộ lọc danh sách căn hộ trên CMS Admin",
+      "should_trigger": false
+    },
+    {
+      "query": "viết unit test Jest cho form đăng nhập OTP trên Next.js storefront",
+      "should_trigger": false
+    },
+    {
+      "query": "cấu hình biến môi trường Railway và CORS nginx cho microservice chat",
+      "should_trigger": false
+    },
+    {
+      "query": "cập nhật tài liệu BRD và Test Spec cho luồng giữ chỗ căn hộ trên Plane",
+      "should_trigger": false
+    }
+  ]
+}
