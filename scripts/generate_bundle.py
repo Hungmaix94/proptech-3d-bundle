@@ -26,6 +26,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
+import lint_io  # noqa: E402
 import package_cms_zip  # noqa: E402
 import validate_bundle as vb  # noqa: E402
 
@@ -1046,7 +1047,11 @@ def _cfg_from_intake_dir(intake_dir: str) -> dict:
     return cfg
 
 
-def generate_from_config(config_or_intake_path: str, out_dir: str, with_preview_media: bool = False) -> dict:
+def generate_from_config(config_or_intake_path: str, out_dir: str, with_preview_media: bool = False, lint_input: bool = True) -> dict:
+    if lint_input:
+        rep = lint_io.lint_input(config_or_intake_path)
+        if rep.errors:
+            raise lint_io.InputLintError(rep)
     if os.path.isdir(config_or_intake_path):
         cfg = _cfg_from_intake_dir(config_or_intake_path)
     else:
@@ -1069,9 +1074,18 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out", required=True, help="Thư mục xuất gói 3D chuẩn")
     ap.add_argument("--with-preview-media", action="store_true", help="Sinh kèm ảnh xem trước 2D rời (layouts/, amenities/) cho bản demo không có CMS")
     ap.add_argument("--json", action="store_true", help="In JSON kết quả")
+    ap.add_argument("--skip-input-lint", action="store_true", help="Bỏ qua cổng lint_input (mặc định bật: chặn đầu vào thiếu/sai trước khi dựng)")
     args = ap.parse_args(argv)
 
-    res = generate_from_config(args.source, os.path.abspath(args.out), with_preview_media=args.with_preview_media)
+    try:
+        res = generate_from_config(args.source, os.path.abspath(args.out), with_preview_media=args.with_preview_media, lint_input=not args.skip_input_lint)
+    except lint_io.InputLintError as exc:
+        if args.json:
+            print(json.dumps(exc.report.to_dict("input", args.source, False), ensure_ascii=False, indent=2))
+        else:
+            lint_io.print_report(exc.report, "input", args.source, False)
+            print("Dừng: sửa đầu vào (hoặc hỏi người dùng theo ASK USER) rồi chạy lại; chỉ dùng --skip-input-lint khi đã hiểu rủi ro.", file=sys.stderr)
+        return 3
     if args.json:
         print(json.dumps(res, ensure_ascii=False, indent=2))
     else:

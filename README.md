@@ -40,6 +40,9 @@ Live values (price, availability) always come from your API at runtime, never fr
 | `python3 scripts/fetch_project_inputs.py <slug> --out <intake_dir>` | Pull and sanitize project inputs (set `PROPTECH_API_BASE` to your API). |
 | `python3 scripts/generate_bundle.py <config_or_intake> --out <out_dir>` | Generate the 3-file bundle, reports and zip. |
 | `python3 scripts/generate_bundle.py <config_or_intake> --out <out_dir> --with-preview-media` | Also emit 2D layout and amenity previews for standalone demos. |
+| `python3 scripts/lint_io.py input <config_or_intake> --strict` | Lint the input before generation (coordinates, PII, placeholders, floor geometry). |
+| `python3 scripts/lint_io.py output <out_dir_or_zip> --input <config_or_intake> --strict [--fix]` | Lint the output and check input-to-output preservation. |
+| `python3 scripts/lint_io.py --selfcheck` | Run the I/O linter against its own good and bad fixtures. |
 | `python3 scripts/package_cms_zip.py <out_dir>` | Re-package the flat `<slug>-bundle.zip`. |
 | `python3 scripts/validate_bundle.py <out_dir> --strict --json` | Validate a bundle directory (0 errors, 0 warnings). |
 | `python3 scripts/validate_bundle.py --zip <out_dir>/<slug>-bundle.zip --strict` | Validate a packaged zip. |

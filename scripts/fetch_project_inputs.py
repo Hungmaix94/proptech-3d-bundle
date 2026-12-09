@@ -2,7 +2,7 @@
 """fetch_project_inputs.py — Kéo & chuẩn hoá dữ liệu đầu vào dự án BĐS cho proptech-3d-bundle.
 
 Hỗ trợ 2 nguồn chuẩn (100% stdlib Python):
-  1. App Sale Public API (/projects/{slug}/, /units/?page_size=500, /buildings/, /buildings/{id}/floor-axis-matrix/, /map/)
+  1. Public API của nền tảng bán hàng (/projects/{slug}/, /units/?page_size=500, /buildings/, /buildings/{id}/floor-axis-matrix/, /map/)
   2. Dữ liệu trích xuất từ PropTech Remote MCP (OAuth 2.1 PKCE S256) qua --mcp-dir
 Kèm kéo bối cảnh OSM Overpass quanh lat/lng dự án (tuỳ chọn --skip-osm).
 
@@ -355,7 +355,7 @@ def run_intake(
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("slug", help="Slug dự án trong App Sale")
+    ap.add_argument("slug", help="Slug dự án trong nền tảng bán hàng")
     ap.add_argument("--out", required=True, help="Thư mục đầu ra intake")
     ap.add_argument("--base-url", default=DEFAULT_API_BASE)
     ap.add_argument("--mcp-dir", help="Thư mục JSON đã kéo từ PropTech Remote MCP (OAuth 2.1 PKCE S256)")

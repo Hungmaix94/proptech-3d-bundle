@@ -23,13 +23,25 @@ python3 -m unittest discover -s tests -v
 | Floor-Cut & Parallax | `FLOOR_NODE_NAME`, `FLOOR_NODE_ORPHAN`, `FLOOR_NODE_PARENT`, `FLOOR_NODE_VISIBLE`, `FLOOR_BASE_MISMATCH`, `FLOOR_NO_EXTERIOR_FACADE`, `UNIT_FLOOR_PARALLAX_BOX` | `FLOOR__` must keep exterior facade + slab; highrise `UNIT__` must be flat (`<= 0.15m`, error if `> 0.60m`) |
 | Building & Context | `BLDG_NODE_MISSING`, `BLDG_SHELL_MISSING`, `BLDG_SHELL_HIDDEN`, `BLDG_SHELL_NO_FACADE`, `ZONE_NODE_MISSING`, `CONTEXT_NODE_PREFIX`, `CONTEXT_NODE_FORBIDDEN_PREFIX` | `BLDG__*__SHELL` requires facade texture in production; `context.glb` only `CONTEXT__*` |
 | Map Base & Ground | `MAP_BASE_ORIGIN_OUTSIDE_PARCEL`, `MAP_BASE_CAMERA_TOO_FAR`, `MAP_BASE_GROUND_NODE_MISSING`, `MAP_BASE_GROUND_CORNERS_MISMATCH`, `GROUND_IMAGE_BORDER_TEXT` | Parcel contains `origin_geo`, camera `<= 2km`, ground corners `<= 0.5m`, border white `<= 2%` |
-| CMS ZIP Security | `ZIP_MISSING`, `ZIP_EMPTY`, `ZIP_BAD_ARCHIVE`, `ZIP_TOO_LARGE`, `ZIP_SYMLINK`, `ZIP_UNSAFE_PATH`, `ZIP_INVALID_EXTENSION`, `ZIP_MISSING_FILES` | 1:1 parity with `app-sale/backend` `map3d_bundle_validation.py` |
+| CMS ZIP Security | `ZIP_MISSING`, `ZIP_EMPTY`, `ZIP_BAD_ARCHIVE`, `ZIP_TOO_LARGE`, `ZIP_SYMLINK`, `ZIP_UNSAFE_PATH`, `ZIP_INVALID_EXTENSION`, `ZIP_MISSING_FILES` | 1:1 parity with the CMS server-side bundle validator |
 
 Warnings (fail under `--strict`): `GROUND_IMAGE_UNCHECKED`, `ASSET_FILE_MISSING_SOFT`, `CONTEXT_FILE_UNDECLARED`, `NODE_UNNAMED`, `LOCALHOST_STRING`, `FLOOR_BASE_MISMATCH`, thin `FLOOR_NO_EXTERIOR_FACADE`, `0.15-0.60m` `UNIT_FLOOR_PARALLAX_BOX`.
 
+## 1b. I/O Lint Codes (`scripts/lint_io.py`)
+
+Every finding carries `agent_fix_hint`; missing required data also carries `ask_user_prompt` (ask the user, never invent values). Warnings fail under `--strict`.
+
+| Group | Codes | Meaning |
+|---|---|---|
+| Input | `INPUT_JSON_PARSE`, `INPUT_SLUG_INVALID`, `INPUT_MISSING_REQUIRED` | Unreadable JSON, bad slug, required field absent |
+| Input geometry | `INPUT_COORD_INVALID`, `INPUT_COORD_SWAPPED`, `INPUT_COORD_ZERO_ISLAND`, `INPUT_POLYGON_INVALID`, `INPUT_FLOOR_GEOMETRY_INVALID` | Bad lng/lat, swapped axes, 0,0 point, invalid parcel polygon, bad floor base/height |
+| Input data hygiene | `INPUT_DUPLICATE_UNIT_CODE`, `INPUT_PII_OR_LIVE_LEAK`, `INPUT_PLACEHOLDER_HALLUCINATION` | Duplicate unit, personal/price/status data, placeholder values |
+| Output | `OUTPUT_CONTRACT_MISSING_FILE`, `OUTPUT_LABEL_ANCHOR_COLLISION` | Missing contract file (error for GLBs, warning for reports and zip), colliding label anchors |
+| Input to output | `IO_SLUG_MISMATCH`, `IO_ORIGIN_DRIFT`, `IO_BUILDING_MISSING`, `IO_BUILDING_HALLUCINATED`, `IO_UNIT_DROPPED`, `IO_UNIT_HALLUCINATED`, `IO_AMENITY_DROPPED`, `IO_FLOOR_COUNT_MISMATCH` | Output dropped, invented or altered what the input declared |
+
 ## 2. Visual Verification Checklist (macOS Metal / Linux iGPU)
 
-1. Open in real browser (`squad-browser --role 3d` on macOS Metal GPU or Playwright Chromium on Linux Intel iGPU) at `1600x900` and mobile `390x844`.
+1. Open in real browser (a GPU-enabled browser or Playwright Chromium) at `1600x900` and mobile `390x844`.
 2. Verify 3 lighting modes (`Ban ngày`, `Chiều vàng`, `Lên đèn`): sky gradient matches horizon fog, zero daytime green fog in night mode, clouds/moon/stars visible, night emissives glow.
 3. Highrise 3-step flow: tower label -> focus camera -> cut floor (`BLDG__*__SHELL` hides, `FLOOR__1..N` keep exterior facade + rim + floorplan top, flat `UNIT__` plate aligns 0-parallax with CAD walls) -> unit card -> view from unit -> return.
 4. Lowrise flow: zone focus -> lot click -> grid highlight + unit card.

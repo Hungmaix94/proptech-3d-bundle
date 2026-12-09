@@ -62,11 +62,19 @@ class TestSkillCompliance(unittest.TestCase):
             "scripts/generate_bundle.py",
             "scripts/package_cms_zip.py",
             "scripts/validate_bundle.py",
+            "scripts/lint_io.py",
+            "scripts/lint_io_selfcheck.py",
             "scripts/build_example_bundle.py",
             "evals/trigger_eval.json",
             "evals/evals.json",
         ):
             self.assertTrue(os.path.exists(os.path.join(SKILL_DIR, rel)), f"Missing {rel}")
+
+    def test_03b_skill_md_declares_lint_io_and_version(self):
+        with open(os.path.join(SKILL_DIR, "SKILL.md"), encoding="utf-8") as fh:
+            text = fh.read()
+        self.assertIn("version: 1.1.0", text)
+        self.assertIn("lint_io.py", text)
 
     def test_04_evals_valid_structure(self):
         with open(os.path.join(SKILL_DIR, "evals", "trigger_eval.json"), encoding="utf-8") as fh:

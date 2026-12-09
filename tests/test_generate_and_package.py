@@ -27,7 +27,7 @@ class TestGenerateAndPackage(unittest.TestCase):
     def _highrise_cfg(self):
         return {
             "slug": "lotus-towers-test",
-            "name": "The Queen Test",
+            "name": "Skyline Tower Test",
             "developer": "PropTech",
             "typology": "highrise",
             "meta_kind": "production",

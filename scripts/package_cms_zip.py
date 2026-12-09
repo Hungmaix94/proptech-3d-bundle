@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""package_cms_zip.py — Đóng gói & kiểm định <slug>-bundle.zip cho cms_admin App Sale.
+"""package_cms_zip.py — Đóng gói & kiểm định <slug>-bundle.zip cho CMS.
 
-Khớp 100% luật bảo mật của app-sale/backend/apps/realestate/services/map3d_bundle_validation.py:
+Khớp 100% luật bảo mật của bộ kiểm định bundle phía máy chủ CMS:
   - Cấm symlink, đường dẫn tuyệt đối, backslash, null byte, '..' traversal
   - Chỉ cho phép .json, .glb, .jpg, .jpeg, .png, .webp
   - Bỏ qua / không đóng gói .DS_Store, __MACOSX/

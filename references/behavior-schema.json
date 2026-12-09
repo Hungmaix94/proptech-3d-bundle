@@ -56,7 +56,7 @@
         "slug": {
           "type": "string",
           "pattern": "^[a-z0-9][a-z0-9-]*$",
-          "description": "Slug dự án trong App Sale (dùng để gọi API /map/, /constants/). KHÔNG ghi URL theo môi trường."
+          "description": "Slug dự án trong nền tảng bán hàng (dùng để gọi API /map/, /constants/). KHÔNG ghi URL theo môi trường."
         },
         "name": {
           "type": "string",
@@ -962,7 +962,7 @@
       "properties": {
         "key": {
           "$ref": "#/$defs/key",
-          "description": "Đúng key tầng của floor-axis-matrix App Sale."
+          "description": "Đúng key tầng của floor-axis-matrix của nền tảng bán hàng."
         },
         "label": {
           "type": "string",
@@ -1044,7 +1044,7 @@
       "properties": {
         "key": {
           "$ref": "#/$defs/key",
-          "description": "Khớp mã toà bán hàng trong App Sale (building_code), ví dụ HH3-A."
+          "description": "Khớp mã toà bán hàng trong nền tảng bán hàng (building_code), ví dụ HH3-A."
         },
         "label": {
           "type": "string",
@@ -1089,7 +1089,7 @@
       "properties": {
         "key": {
           "$ref": "#/$defs/key",
-          "description": "Khớp phân khu (subdivision) trong App Sale."
+          "description": "Khớp phân khu (subdivision) trong nền tảng bán hàng."
         },
         "label": {
           "type": "string",

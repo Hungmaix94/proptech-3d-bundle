@@ -2,11 +2,11 @@
   "skill_name": "proptech-3d-bundle",
   "cases": [
     {
-      "query": "tạo gói 3D chuẩn project.glb, context.glb, behavior.json và file zip cho dự án The Queen",
+      "query": "tạo gói 3D chuẩn project.glb, context.glb, behavior.json và file zip cho dự án Skyline Tower",
       "should_trigger": true
     },
     {
-      "query": "chạy validate_bundle.py kiểm tra file zip 3D trước khi upload lên cms_admin",
+      "query": "chạy validate_bundle.py kiểm tra file zip 3D trước khi upload lên CMS",
       "should_trigger": true
     },
     {
@@ -14,7 +14,7 @@
       "should_trigger": true
     },
     {
-      "query": "kéo dữ liệu dự án từ App Sale Public API và OSM Overpass để sinh bundle 3D",
+      "query": "kéo dữ liệu dự án từ sales platform public API và OSM Overpass để sinh bundle 3D",
       "should_trigger": true
     },
     {
@@ -26,7 +26,7 @@
       "should_trigger": true
     },
     {
-      "query": "đóng gói bundle.zip cho khối Gói 3D chuẩn trên cms_admin không dính symlink hay .DS_Store",
+      "query": "đóng gói bundle.zip cho khối Gói 3D chuẩn trên CMS không dính symlink hay .DS_Store",
       "should_trigger": true
     },
     {

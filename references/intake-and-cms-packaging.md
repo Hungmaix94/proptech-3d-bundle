@@ -5,7 +5,7 @@
 Collect real inputs before generating any 3D geometry (never invent `origin_geo` from an address or fabricate `unit_code` values):
 
 1. **PropTech Remote MCP (OAuth 2.1 PKCE S256)**: export `project.json`, `units.json`, `buildings.json`, `map.json`, `osm.json` into `<mcp_dir>` and pass `--mcp-dir <mcp_dir>`.
-2. **App Sale Public API** (`https://api.example.com/public`):
+2. **Sales platform public API** (`https://api.example.com/public`):
    - `GET /projects/{slug}/`
    - `GET /projects/{slug}/units/?page=N&page_size=500`
    - `GET /projects/{slug}/buildings/` and `GET /buildings/{id}/floor-axis-matrix/`
@@ -34,7 +34,7 @@ Outputs (written atomically via `.tmp` + `os.replace`): `project.json`, `units.j
 - Match scale from real lot areas / CAD dimensions; verify centroid drift `<= 2.0m`, 2D polygon IoU `>= 0.85`, and area error `<= 5%` against `land_area` / manifest.
 - Crop `DECOR__ground` cleanly along the parcel boundary (`< 2%` white pixels in 8px border) and ensure `map_base.ground_corners_lnglat` matches `DECOR__ground` within `0.5m`.
 
-## 4. Generating & Packaging `<slug>-bundle.zip` for `cms_admin`
+## 4. Generating & Packaging `<slug>-bundle.zip` for your CMS
 
 ```bash
 python3 scripts/generate_bundle.py <config_or_intake> --out <out_dir>
@@ -42,10 +42,10 @@ python3 scripts/package_cms_zip.py <out_dir>
 python3 scripts/validate_bundle.py --zip <out_dir>/<slug>-bundle.zip --strict --json
 ```
 
-`package_cms_zip.py` matches `app-sale/backend/apps/realestate/services/map3d_bundle_validation.py` 1:1:
+`package_cms_zip.py` matches the CMS server-side bundle validator 1:1:
 - Default flat root contains only the 3 core files (`behavior.json`, `project.glb`, optional `context.glb`); all 3D textures are embedded inside `project.glb`. Pass `--with-preview-media` only for offline standalone demos needing `layouts/` and `amenities/`.
 - Rejects symlinks (`stat.S_IFLNK`), absolute paths, backslashes, null bytes, and `..` traversal.
 - Allows only `.json`, `.glb`, `.jpg`, `.jpeg`, `.png`, `.webp`.
 - Excludes `.DS_Store` and `__MACOSX/`.
 - Enforces `<= 30 MB` compressed and `<= 30 MB` uncompressed.
-- Ready to upload to `POST /api/cms/projects/{id}/map3d-bundle/` (`Gói 3D chuẩn (Web & Mobile)` in `cms_admin`).
+- Ready to upload to `POST /api/cms/projects/{id}/map3d-bundle/` (`Gói 3D chuẩn (Web & Mobile)` in your CMS).

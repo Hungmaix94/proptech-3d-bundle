@@ -26,7 +26,7 @@
     },
     {
       "id": 3,
-      "slug": "cms_admin_zip_import_security",
+      "slug": "cms_zip_import_security",
       "prompt": "Đóng gói thư mục gói 3D thành <slug>-bundle.zip sạch sẽ để import lên POST /api/cms/projects/{id}/map3d-bundle/, kiểm tra loại bỏ .DS_Store, cấm symlink và path traversal.",
       "expectations": [
         "Uses package_cms_zip.py to write flat <slug>-bundle.zip atomically with os.replace",
