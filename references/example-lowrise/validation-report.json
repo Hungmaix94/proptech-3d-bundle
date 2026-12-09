@@ -4,10 +4,10 @@
   "warnings": [],
   "measurements": {
     "project": {
-      "bytes": 54376,
-      "triangles": 540,
-      "draw_calls_visible": 4,
-      "nodes": 20,
+      "bytes": 72756,
+      "triangles": 792,
+      "draw_calls_visible": 5,
+      "nodes": 21,
       "images": 3,
       "image_bytes": 1049,
       "unit_shells": 14,
@@ -22,8 +22,8 @@
       "image_bytes": 0
     },
     "total": {
-      "triangles": 876,
-      "draw_calls_visible": 8
+      "triangles": 1128,
+      "draw_calls_visible": 9
     }
   }
 }

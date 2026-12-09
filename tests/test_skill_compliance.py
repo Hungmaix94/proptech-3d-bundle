@@ -50,6 +50,7 @@ class TestSkillCompliance(unittest.TestCase):
     def test_03_required_references_and_scripts_exist(self):
         for rel in (
             "references/behavior-schema.json",
+            "references/viewer-interaction-contract.md",
             "references/glb-conventions.md",
             "references/amenity-and-foliage-recipes.md",
             "references/intake-and-cms-packaging.md",
@@ -73,7 +74,10 @@ class TestSkillCompliance(unittest.TestCase):
     def test_03b_skill_md_declares_lint_io_and_version(self):
         with open(os.path.join(SKILL_DIR, "SKILL.md"), encoding="utf-8") as fh:
             text = fh.read()
-        self.assertIn("version: 1.1.0", text)
+        self.assertIn("version: 1.2.0", text)
+        self.assertIn("viewer-interaction-contract.md", text)
+        self.assertIn("footprint_xz_m", text)
+        self.assertIn("focus_camera", text)
         self.assertIn("lint_io.py", text)
 
     def test_04_evals_valid_structure(self):

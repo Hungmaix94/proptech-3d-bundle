@@ -21,8 +21,8 @@ Requirements: Python 3 (standard library only, no pip packages).
 
 | File | Role | Budget |
 |---|---|---|
-| `behavior.json` | Schema `1.1`: `origin_geo`, camera, typology, `buildings[]`/`zones[]`, `units[]` with `pick_aabb_m`, sun, amenities, connectivity, quality tiers, `map_base`. No live data (no price, no status). | JSON Schema in `references/behavior-schema.json` |
-| `project.glb` | Plain glTF 2.0, embedded textures, hidden `FLOOR__*` and `UNIT__*` pick nodes. | <= 150,000 triangles, <= 8 MB |
+| `behavior.json` | Schema `1.1`: `origin_geo`, camera, typology, `buildings[]` (optional polygon `footprint_xz_m`, `axes[].footprint_xz_m` & `floor_keys` for sold-out floor-cut overlays), `zones[]`, `units[]` with `pick_aabb_m`, sun, `amenities` (`focus_camera`, `pick_aabb_m`), `connectivity`, quality tiers, `map_base`. No live data (no price, no status). | JSON Schema in `references/behavior-schema.json` |
+| `project.glb` | Plain glTF 2.0, embedded textures, custom polygon or box tower shells with exterior outline rims, hidden `FLOOR__*` and `UNIT__*` pick nodes, 3-layer `DECOR__amenities`. | <= 150,000 triangles, <= 8 MB |
 | `context.glb` | Plain glTF 2.0 surroundings: buildings, roads, water, parks. | <= 50,000 triangles, <= 3 MB |
 
 Target engines / Công cụ hiển thị:
@@ -32,6 +32,7 @@ Target engines / Công cụ hiển thị:
 
 Node naming uses `[A-Za-z0-9_-]` separated by `__`: `BLDG__`, `FLOOR__`, `UNIT__`, `ZONE__`, `CONTEXT__`, `DECOR__`.
 Live values (price, availability) always come from your API at runtime, never from the bundle.
+Cross-platform interaction rules (internal amenity & tower click-to-fly, per-floor hover collar, sold-out floor guard, sold-out unit `0.16` overlay + raycast lock, and Web/Mobile palette parity) are specified in `references/viewer-interaction-contract.md`.
 
 ## CLI
 

@@ -936,6 +936,30 @@ def validate_bundle(behavior_path: str, schema_path: str = DEFAULT_SCHEMA) -> Re
         if zk is not None and zk not in zmap:
             rep.error("REF_ZONE_MISSING", "%s: zone %r không có trong zones[]" % (code, zk), p)
 
+    for bi, b in enumerate(buildings):
+        if not isinstance(b, dict):
+            continue
+        fkeys = {f.get("key") for f in (b.get("floors") or []) if isinstance(f, dict)}
+        for ai, ax in enumerate(b.get("axes") or []):
+            if not isinstance(ax, dict):
+                continue
+            for fk in ax.get("floor_keys") or []:
+                if fk not in fkeys:
+                    rep.error("REF_AXIS_FLOOR_MISSING", "buildings[%d].axes[%d].floor_keys có tầng %r không thuộc buildings[%s].floors" % (bi, ai, fk, b.get("key")), "$.buildings[%d].axes[%d].floor_keys" % (bi, ai))
+
+    am_obj = behavior.get("amenities")
+    if isinstance(am_obj, dict):
+        for ai, item in enumerate(am_obj.get("items") or []):
+            if not isinstance(item, dict) or item.get("pick_aabb_m") is None:
+                continue
+            aabb = item.get("pick_aabb_m")
+            ap = "$.amenities.items[%d].pick_aabb_m" % ai
+            if (not isinstance(aabb, list) or len(aabb) != 2
+                    or any(not isinstance(v, list) or len(v) != 3 for v in aabb)
+                    or any(not isinstance(c, (int, float)) or isinstance(c, bool) for v in aabb for c in v)
+                    or any(aabb[0][c] >= aabb[1][c] for c in range(3))):
+                rep.error("AMENITY_PICK_AABB_INVALID", "tiện ích %r có pick_aabb_m không hợp lệ (cần min < max theo X, Y, Z)" % (item.get("key"),), ap)
+
     conn = behavior.get("connectivity")
     if isinstance(conn, dict):
         point_keys = {pt.get("key") for g in conn.get("groups", []) if isinstance(g, dict) for pt in g.get("points", []) if isinstance(pt, dict)}

@@ -280,11 +280,22 @@ def check_bad_outputs(r: Runner, bundles: dict, tmp: str) -> None:
     d = _copy(lo_dir, tmp, "bad-overlap")
     _unit_overlap_glb(d)
     r.check("căn đè nhau -> OUTPUT_UNIT_OVERLAP_2D", "OUTPUT_UNIT_OVERLAP_2D" in _codes(lint_io.lint_output(d)))
+    d = _copy(hi_dir, tmp, "bad-fp")
+    _mutate_behavior(d, lambda b: b["buildings"][0]["axes"][0].pop("footprint_xz_m", None))
+    rep_fp = lint_io.lint_output(d, strict=True)
+    r.check("thiếu footprint_xz_m -> OUTPUT_AXIS_FOOTPRINT_MISSING", "OUTPUT_AXIS_FOOTPRINT_MISSING" in _codes(rep_fp) and not rep_fp.ok(True))
+    d = _copy(hi_dir, tmp, "bad-ax-floor")
+    _mutate_behavior(d, lambda b: b["buildings"][0]["axes"][0].__setitem__("floor_keys", ["F99"]))
+    r.check("floor_keys lạ -> REF_AXIS_FLOOR_MISSING", "REF_AXIS_FLOOR_MISSING" in _codes(lint_io.lint_output(d)))
+    d = _copy(hi_dir, tmp, "bad-am-aabb")
+    _mutate_behavior(d, lambda b: b["amenities"]["items"][0].__setitem__("pick_aabb_m", [[5, 5, 5], [1, 1, 1]]))
+    r.check("amenity pick_aabb_m ngược -> AMENITY_PICK_AABB_INVALID", "AMENITY_PICK_AABB_INVALID" in _codes(lint_io.lint_output(d)))
     rep = lint_io.lint_output(os.path.join(hi_dir, "demo-highrise-bundle.zip"), fix=True)
     r.check("--fix trên .zip bị từ chối có gợi ý", any(f["agent_fix_hint"] and f["level"] == "error" for f in rep.findings))
     cfg, cp, _ = bundles["hi"]
     for code, base, mutate in IO_CASES:
-        beh = json.load(open(os.path.join(bundles[base][2], "behavior.json"), encoding="utf-8"))
+        with open(os.path.join(bundles[base][2], "behavior.json"), encoding="utf-8") as fh:
+            beh = json.load(fh)
         mutate(beh)
         rep = lint_io.LintReport()
         lint_io.check_io(lint_io.load_input(bundles[base][1])["cfg"], beh, rep)
@@ -303,10 +314,14 @@ def check_fix(r: Runner, bundles: dict, tmp: str) -> None:
     r.check("--fix ghi applied_fixes", {"asset_metadata", "pick_aabb_m", "camera_pitch_deg", "remove_leak_key"} <= kinds, str(sorted(kinds)))
     r.check("sau --fix: đạt --strict", fixed.ok(True), json.dumps(fixed.findings)[:300])
     zp = os.path.join(d, "demo-highrise-bundle.zip")
+    with open(os.path.join(d, "behavior.json"), "rb") as bfh:
+        beh_bytes = bfh.read()
     with zipfile.ZipFile(zp) as zf:
-        same = zf.read("behavior.json") == open(os.path.join(d, "behavior.json"), "rb").read()
+        same = zf.read("behavior.json") == beh_bytes
     r.check("zip được đóng gói lại khớp behavior.json", same)
-    r.check("validation-report.json được làm mới", json.load(open(os.path.join(d, "validation-report.json"), encoding="utf-8"))["ok"] is True)
+    with open(os.path.join(d, "validation-report.json"), encoding="utf-8") as vfh:
+        vr = json.load(vfh)
+    r.check("validation-report.json được làm mới", vr["ok"] is True)
     again = lint_io.lint_output(d, fix=True, strict=True)
     r.check("chạy --fix lần 2 không đổi gì", not again.applied_fixes and again.ok(True))
 

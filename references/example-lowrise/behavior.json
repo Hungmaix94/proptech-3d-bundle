@@ -13,9 +13,9 @@
   "assets": {
     "project": {
       "path": "project.glb",
-      "sha256": "c94d6d12d8496161ad322488e0bf956170822009841bf81ea70dae060a69f630",
-      "bytes": 54376,
-      "triangles": 540
+      "sha256": "043a5b30f4b2436b995d6062ffd8ded051d48f0e27821e4cacee90eefd78fa99",
+      "bytes": 72756,
+      "triangles": 792
     },
     "context": {
       "path": "context.glb",
@@ -466,7 +466,36 @@
         ],
         "order": 1,
         "priority": 1,
-        "icon": "clubhouse"
+        "icon": "clubhouse",
+        "focus_camera": {
+          "position_m": [
+            24.0,
+            29.0,
+            32.0
+          ],
+          "target_m": [
+            0.0,
+            2.5,
+            0.0
+          ],
+          "fov_deg": 45.0,
+          "pitch_deg": 56.48,
+          "bearing_deg": 323.13,
+          "duration_ms": 900
+        },
+        "kind": "park-plaza",
+        "pick_aabb_m": [
+          [
+            -9.0,
+            1.0,
+            -6.0
+          ],
+          [
+            9.0,
+            3.325,
+            6.0
+          ]
+        ]
       },
       {
         "key": "park",
@@ -478,7 +507,36 @@
         ],
         "order": 2,
         "priority": 2,
-        "icon": "park"
+        "icon": "park",
+        "focus_camera": {
+          "position_m": [
+            24.0,
+            29.0,
+            -28.0
+          ],
+          "target_m": [
+            0.0,
+            2.5,
+            -60.0
+          ],
+          "fov_deg": 45.0,
+          "pitch_deg": 56.48,
+          "bearing_deg": 323.13,
+          "duration_ms": 900
+        },
+        "kind": "park-plaza",
+        "pick_aabb_m": [
+          [
+            -9.0,
+            1.0,
+            -66.0
+          ],
+          [
+            9.0,
+            3.325,
+            -54.0
+          ]
+        ]
       },
       {
         "key": "tennis",
@@ -490,7 +548,36 @@
         ],
         "order": 3,
         "priority": 3,
-        "icon": "tennis"
+        "icon": "tennis",
+        "focus_camera": {
+          "position_m": [
+            24.0,
+            29.0,
+            102.0
+          ],
+          "target_m": [
+            0.0,
+            2.5,
+            70.0
+          ],
+          "fov_deg": 45.0,
+          "pitch_deg": 56.48,
+          "bearing_deg": 323.13,
+          "duration_ms": 900
+        },
+        "kind": "park-plaza",
+        "pick_aabb_m": [
+          [
+            -9.0,
+            1.0,
+            64.0
+          ],
+          [
+            9.0,
+            3.325,
+            76.0
+          ]
+        ]
       }
     ]
   },

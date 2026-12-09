@@ -433,6 +433,34 @@
               "icon": {
                 "type": "string"
               },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "school-campus",
+                  "sport-courts",
+                  "kids-playground",
+                  "park-plaza",
+                  "resort-pool",
+                  "lobby",
+                  "clubhouse",
+                  "dome",
+                  "other"
+                ],
+                "description": "Nhóm hình khối tiện ích 3 lớp trong DECOR__amenities."
+              },
+              "focus_camera": {
+                "$ref": "#/$defs/camera_pose",
+                "description": "Góc máy bay mượt tới khi bấm nhãn tiện ích hoặc chạm khối 3D tiện ích (tránh bị thân toà che khuất)."
+              },
+              "pick_aabb_m": {
+                "type": "array",
+                "minItems": 2,
+                "maxItems": 2,
+                "items": {
+                  "$ref": "#/$defs/vec3"
+                },
+                "description": "[min, max] hộp bao 3D của khối tiện ích trong hệ toạ độ origin_geo để Web/Mobile bắt sự kiện bấm trực tiếp vào khối tiện ích."
+              },
               "image": {
                 "$ref": "#/$defs/relative_path"
               },
@@ -1075,6 +1103,14 @@
         "label_anchor_m": {
           "$ref": "#/$defs/vec3",
           "description": "Điểm neo nhãn nổi trên đỉnh toà (tên toà, số tầng, số căn còn — số lấy từ API)."
+        },
+        "footprint_xz_m": {
+          "type": "array",
+          "minItems": 3,
+          "items": {
+            "$ref": "#/$defs/vec2"
+          },
+          "description": "Tuỳ chọn: đa giác mặt bằng biên ngoài thân toà (x,z mét, hệ toạ độ origin_geo) cho toà cong, chữ L, chữ T hoặc cánh hoa."
         }
       }
     },

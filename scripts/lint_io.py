@@ -65,6 +65,9 @@ HINTS = {
     "OUTPUT_CONTRACT_MISSING_FILE": "Re-run generate_bundle.py (or package_cms_zip.py for the zip) so the bundle holds behavior.json, project.glb, context.glb (when declared) and the reports.",
     "OUTPUT_UNIT_OVERLAP_2D": "Two UNIT__ plates on the same floor or zone overlap by more than 5% in plan. Fix the axis polygons or lot sizes in the input and regenerate.",
     "OUTPUT_LABEL_ANCHOR_COLLISION": "Two label anchors or amenity positions are closer than 3 m and the labels will stack. Move one of them in the input and regenerate.",
+    "OUTPUT_AXIS_FOOTPRINT_MISSING": "Every highrise building axis should declare footprint_xz_m (world XZ polygon) so floor-cut renders 0.16 grey sold-out overlays and locks raycast clicks. Regenerate with generate_bundle.py.",
+    "REF_AXIS_FLOOR_MISSING": "Every key in buildings[].axes[].floor_keys must match a key in buildings[].floors[]. Fix floor_keys in the input and regenerate.",
+    "AMENITY_PICK_AABB_INVALID": "amenities.items[].pick_aabb_m must be [[min_x,min_y,min_z],[max_x,max_y,max_z]] with min < max on all axes. Regenerate with generate_bundle.py.",
     "IO_SLUG_MISMATCH": "behavior.json project_ref.slug differs from the input slug. Regenerate from the input instead of editing the slug by hand.",
     "IO_ORIGIN_DRIFT": "origin_geo drifted more than 0.0001 degrees from the input. Regenerate; never retype coordinates.",
     "IO_BUILDING_MISSING": "A building or zone from the input is absent from the output. Regenerate from the input.",
@@ -100,6 +103,7 @@ PREFIX_HINTS = (
     ("SCHEMA_", "behavior.json must follow references/behavior-schema.json (schema_version MAJOR.MINOR, MAJOR = 1). Regenerate."),
     ("CAMERA_", "Fix camera constraints and bounds in the input, then regenerate or run `--fix` for pose angles."),
     ("REF_", "A reference points to a missing building, floor, axis, zone or tour point. Fix the key in the input and regenerate."),
+    ("AMENITY_", "Fix the amenity geometry, focus_camera or pick_aabb_m in the input and regenerate."),
     ("FORBIDDEN_", "Remove the forbidden key; live, slice and route data are fetched at runtime, never baked."),
     ("NODE_", "Node names use [A-Za-z0-9_-] joined by '__', are unique and non-empty. Regenerate from the input."),
     ("TYPOLOGY_", "Typology and buildings/zones must agree (highrise needs buildings, lowrise needs zones)."),
@@ -472,8 +476,29 @@ def _check_floors(b: dict, path: str, rep: LintReport) -> None:
 def _check_axes(b: dict, path: str, rep: LintReport) -> None:
     half_w = (_num(b.get("width_m")) or TOWER_DEFAULT_W) / 2.0
     half_d = (_num(b.get("depth_m")) or TOWER_DEFAULT_D) / 2.0
+    raw_bpoly = b.get("polygon_m") if b.get("polygon_m") is not None else b.get("footprint_xz_m")
+    if raw_bpoly is not None:
+        bp_key = "polygon_m" if b.get("polygon_m") is not None else "footprint_xz_m"
+        bpts = _parse_polygon(raw_bpoly)
+        if bpts is None or len(bpts) < 3 or len(set(bpts)) < 3 or _area(bpts) < 1e-6:
+            rep.error("INPUT_POLYGON_INVALID", "tòa %s: %s phải có >= 3 đỉnh [x, z] khác nhau và diện tích > 0" % (b.get("key"), bp_key), "%s.%s" % (path, bp_key))
+        elif _self_intersects(bpts):
+            rep.error("INPUT_POLYGON_INVALID", "tòa %s: %s tự cắt" % (b.get("key"), bp_key), "%s.%s" % (path, bp_key))
+        elif bp_key == "polygon_m":
+            half_w = max(half_w, max(abs(x) for x, _ in bpts))
+            half_d = max(half_d, max(abs(z) for _, z in bpts))
+        else:
+            cx, cz = (b.get("center_m") or [0.0, 0.0])[:2]
+            cx_f, cz_f = _num(cx) or 0.0, _num(cz) or 0.0
+            half_w = max(half_w, max(abs(x - cx_f) for x, _ in bpts))
+            half_d = max(half_d, max(abs(z - cz_f) for _, z in bpts))
+    floor_keys = {str(f.get("key")) for f in _dicts(b.get("floors"))}
     polys: list[tuple[str, list]] = []
     for ai, ax in enumerate(_dicts(b.get("axes"))):
+        if isinstance(ax.get("floor_keys"), list):
+            for fk in ax["floor_keys"]:
+                if floor_keys and str(fk) not in floor_keys:
+                    rep.error("REF_AXIS_FLOOR_MISSING", "trục %s: floor_keys chứa tầng %r không thuộc tòa %s" % (ax.get("key"), fk, b.get("key")), "%s.axes[%d].floor_keys" % (path, ai))
         if ax.get("polygon_m") is None:
             continue
         ap = "%s.axes[%d].polygon_m" % (path, ai)
@@ -483,7 +508,7 @@ def _check_axes(b: dict, path: str, rep: LintReport) -> None:
         elif _self_intersects(pts):
             rep.error("INPUT_POLYGON_INVALID", "trục %s: polygon_m tự cắt" % ax.get("key"), ap)
         elif any(abs(x) > half_w + 0.01 or abs(z) > half_d + 0.01 for x, z in pts):
-            rep.error("INPUT_POLYGON_INVALID", "trục %s: polygon_m tràn khỏi width_m x depth_m của tòa (%.1f x %.1f)" % (ax.get("key"), half_w * 2, half_d * 2), ap)
+            rep.error("INPUT_POLYGON_INVALID", "trục %s: polygon_m tràn khỏi kích thước biên tòa (%.1f x %.1f)" % (ax.get("key"), half_w * 2, half_d * 2), ap)
         else:
             polys.append((str(ax.get("key")), pts))
     for i in range(len(polys)):
@@ -500,6 +525,8 @@ def expected_unit_codes(cfg: dict) -> list[str]:
         for b in _dicts(cfg.get("buildings")):
             for f in _dicts(b.get("floors")):
                 for ax in _dicts(b.get("axes")):
+                    if isinstance(ax.get("floor_keys"), list) and ax["floor_keys"] and f.get("key") not in ax["floor_keys"]:
+                        continue
                     codes.append(("%s-%s-%s" % (b.get("key"), f.get("key"), ax.get("key"))).upper())
     if typ in ("lowrise", "mixed"):
         for z in _dicts(cfg.get("zones")):
@@ -776,9 +803,24 @@ def check_io(cfg: dict, behavior: dict, rep: LintReport) -> None:
         rep.error("IO_AMENITY_DROPPED", "tiện ích %s có trong đầu vào nhưng mất ở đầu ra" % k, "$.amenities.items")
 
 
+def _check_axis_footprints(behavior: dict, rep: LintReport) -> None:
+    if behavior.get("typology") not in ("highrise", "mixed"):
+        return
+    for bi, b in enumerate(_dicts(behavior.get("buildings"))):
+        for ai, ax in enumerate(_dicts(b.get("axes"))):
+            fp = ax.get("footprint_xz_m")
+            if not isinstance(fp, list) or len(fp) < 3:
+                rep.warn(
+                    "OUTPUT_AXIS_FOOTPRINT_MISSING",
+                    "tòa %s trục %s thiếu footprint_xz_m nên mặt cắt tầng không phủ được lớp xám căn hết hàng" % (b.get("key"), ax.get("key")),
+                    "$.buildings[%d].axes[%d].footprint_xz_m" % (bi, ai),
+                )
+
+
 def _deep_checks(bundle_dir: str, behavior: dict, rep: LintReport, input_path: str | None) -> None:
     _check_unit_overlap(behavior, _glb_nodes(bundle_dir, behavior), rep)
     _check_label_collision(behavior, rep)
+    _check_axis_footprints(behavior, rep)
     if input_path:
         try:
             check_io(load_input(input_path)["cfg"], behavior, rep)

@@ -159,11 +159,14 @@ class TestGenerateAndPackage(unittest.TestCase):
     def test_03_package_cms_zip_strips_junk_and_enforces_flat_root(self):
         src = os.path.join(self.tmp, "pkg_src")
         shutil.copytree(os.path.join(SKILL_DIR, "references", "example-lowrise"), src)
-        open(os.path.join(src, ".DS_Store"), "wb").write(b"junk")
+        with open(os.path.join(src, ".DS_Store"), "wb") as fh:
+            fh.write(b"junk")
         os.makedirs(os.path.join(src, "__MACOSX"), exist_ok=True)
-        open(os.path.join(src, "__MACOSX", "._behavior.json"), "wb").write(b"junk")
+        with open(os.path.join(src, "__MACOSX", "._behavior.json"), "wb") as fh:
+            fh.write(b"junk")
         os.makedirs(os.path.join(src, "layouts"), exist_ok=True)
-        open(os.path.join(src, "layouts", "stale.png"), "wb").write(b"png")
+        with open(os.path.join(src, "layouts", "stale.png"), "wb") as fh:
+            fh.write(b"png")
         out_zip = os.path.join(self.tmp, "out-bundle.zip")
         package_cms_zip.package_bundle_zip(src, out_zip)
         with zipfile.ZipFile(out_zip) as zf:
@@ -215,3 +218,47 @@ class TestGenerateAndPackage(unittest.TestCase):
         package_cms_zip.package_bundle_zip(out, core_only_zip)
         with zipfile.ZipFile(core_only_zip) as zf:
             self.assertEqual(set(zf.namelist()), {"behavior.json", "project.glb", "context.glb"})
+
+    def test_06_curved_polygon_tower_axis_footprints_and_amenity_pick_metadata(self):
+        import lint_io
+
+        out = os.path.join(self.tmp, "petal-tower")
+        cfg = self._highrise_cfg()
+        cfg["slug"] = "petal-tower-test"
+        cfg["buildings"][0]["polygon_m"] = [
+            [-14.0, -10.0],
+            [0.0, -15.0],
+            [14.0, -10.0],
+            [16.0, 2.0],
+            [10.0, 14.0],
+            [-10.0, 14.0],
+            [-16.0, 2.0],
+        ]
+        cfg["buildings"][0]["axes"][0]["floor_keys"] = ["F01", "F02"]
+        cfg_path = os.path.join(self.tmp, "petal.json")
+        with open(cfg_path, "w", encoding="utf-8") as fh:
+            json.dump(cfg, fh)
+
+        res = generate_bundle.generate_from_config(cfg_path, out)
+        self.assertTrue(res["ok"], res["validation_report"])
+        with open(os.path.join(out, "behavior.json"), encoding="utf-8") as fh:
+            beh = json.load(fh)
+
+        b0 = beh["buildings"][0]
+        self.assertEqual(len(b0["footprint_xz_m"]), 7)
+        for ax in b0["axes"]:
+            self.assertGreaterEqual(len(ax.get("footprint_xz_m", [])), 3)
+            self.assertTrue(ax.get("floor_keys"))
+        self.assertEqual(b0["axes"][0]["floor_keys"], ["F01", "F02"])
+        self.assertEqual(len(beh["units"]), 4)
+
+        am0 = beh["amenities"]["items"][0]
+        self.assertEqual(am0["kind"], "resort-pool")
+        self.assertIn("focus_camera", am0)
+        self.assertIn("pick_aabb_m", am0)
+        self.assertEqual(len(am0["pick_aabb_m"]), 2)
+        for c in range(3):
+            self.assertLess(am0["pick_aabb_m"][0][c], am0["pick_aabb_m"][1][c])
+
+        rep = lint_io.lint_output(out, input_path=cfg_path, strict=True)
+        self.assertTrue(rep.ok(strict=True), rep.findings)

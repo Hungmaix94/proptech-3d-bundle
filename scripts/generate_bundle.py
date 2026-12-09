@@ -195,6 +195,57 @@ def _triangulate_polygon_2d(pts: list[tuple[float, float]]) -> list[tuple[int, i
     return tris
 
 
+def _signed_area_xz(poly: list[tuple[float, float]]) -> float:
+    s = 0.0
+    for i in range(len(poly)):
+        x1, z1 = poly[i]
+        x2, z2 = poly[(i + 1) % len(poly)]
+        s += x1 * z2 - x2 * z1
+    return 0.5 * s
+
+
+def _ensure_ccw_xz(poly: list[tuple[float, float]]) -> list[tuple[float, float]]:
+    pts = [(float(p[0]), float(p[1])) for p in poly]
+    if len(pts) > 3 and abs(pts[0][0] - pts[-1][0]) < 1e-6 and abs(pts[0][1] - pts[-1][1]) < 1e-6:
+        pts = pts[:-1]
+    if len(pts) >= 3 and _signed_area_xz(pts) < 0:
+        pts = list(reversed(pts))
+    return pts
+
+
+def _offset_polygon_outward(poly: list[tuple[float, float]], offset_m: float) -> list[tuple[float, float]]:
+    pts = _ensure_ccw_xz(poly)
+    n = len(pts)
+    if n < 3 or abs(offset_m) < 1e-6:
+        return pts
+    cx = sum(p[0] for p in pts) / n
+    cz = sum(p[1] for p in pts) / n
+    out: list[tuple[float, float]] = []
+    for x, z in pts:
+        dx, dz = x - cx, z - cz
+        dist = math.hypot(dx, dz)
+        if dist < 1e-6:
+            out.append((x, z))
+        else:
+            out.append((round(x + dx / dist * offset_m, 4), round(z + dz / dist * offset_m, 4)))
+    return out
+
+
+def _boxes_aabb(boxes: list[tuple[float, float, float, float, float, float]]) -> list[list[float]] | None:
+    if not boxes:
+        return None
+    min_x = min(cx - sx / 2.0 for cx, cy, cz, sx, sy, sz in boxes)
+    min_y = min(cy - sy / 2.0 for cx, cy, cz, sx, sy, sz in boxes)
+    min_z = min(cz - sz / 2.0 for cx, cy, cz, sx, sy, sz in boxes)
+    max_x = max(cx + sx / 2.0 for cx, cy, cz, sx, sy, sz in boxes)
+    max_y = max(cy + sy / 2.0 for cx, cy, cz, sx, sy, sz in boxes)
+    max_z = max(cz + sz / 2.0 for cx, cy, cz, sx, sy, sz in boxes)
+    return [
+        [round(min_x, 3), round(min_y, 3), round(min_z, 3)],
+        [round(max_x, 3), round(max_y, 3), round(max_z, 3)],
+    ]
+
+
 class RichGlbBuilder(vb.GlbBuilder):
     """Mở rộng GlbBuilder với NORMAL, TEXCOORD_0 và đa giác phẳng."""
 
@@ -345,6 +396,113 @@ class RichGlbBuilder(vb.GlbBuilder):
         self.meshes.append({"name": "mesh_%d" % len(self.meshes), "primitives": prims})
         return self._attach_node(name, len(self.meshes) - 1, visible=visible, parent=parent, extras=extras)
 
+    def polygon_prism_to_mesh_data(
+        self,
+        poly_xz: list[tuple[float, float]],
+        y0: float,
+        y1: float,
+        uv_scale: tuple[float, float] = (1.0, 1.0),
+        top_uv_bounds: tuple[float, float, float, float] | None = None,
+        include_top: bool = True,
+        include_bottom: bool = True,
+    ) -> tuple[list, list, list, list]:
+        pts = _ensure_ccw_xz(poly_xz)
+        n = len(pts)
+        positions, normals, uvs, indices = [], [], [], []
+        if n < 3 or y1 <= y0:
+            return positions, normals, uvs, indices
+        xs = [p[0] for p in pts]
+        zs = [p[1] for p in pts]
+        bx0 = top_uv_bounds[0] if top_uv_bounds else min(xs)
+        bz0 = top_uv_bounds[1] if top_uv_bounds else min(zs)
+        bw = top_uv_bounds[2] if top_uv_bounds else max(1e-6, max(xs) - min(xs))
+        bd = top_uv_bounds[3] if top_uv_bounds else max(1e-6, max(zs) - min(zs))
+        perim = 0.0
+        for i in range(n):
+            x0, z0 = pts[i]
+            x1, z1 = pts[(i + 1) % n]
+            ex, ez = x1 - x0, z1 - z0
+            elen = math.hypot(ex, ez)
+            if elen < 1e-6:
+                continue
+            # Outward normal for CCW polygon in (x, z)
+            nx, nz = ez / elen, -ex / elen
+            u0 = perim / max(1.0, bw) * uv_scale[0]
+            perim += elen
+            u1 = perim / max(1.0, bw) * uv_scale[0]
+            base = len(positions)
+            positions.extend([(x0, y0, z0), (x1, y0, z1), (x1, y1, z1), (x0, y1, z0)])
+            normals.extend([(nx, 0.0, nz)] * 4)
+            uvs.extend([(u0, 0.0), (u1, 0.0), (u1, uv_scale[1]), (u0, uv_scale[1])])
+            indices.extend([base, base + 1, base + 2, base, base + 2, base + 3])
+        tris = _triangulate_polygon_2d(pts)
+        if include_top and tris:
+            base = len(positions)
+            for x, z in pts:
+                positions.append((x, y1, z))
+                normals.append((0.0, 1.0, 0.0))
+                uvs.append(((x - bx0) / max(1e-6, bw), (z - bz0) / max(1e-6, bd)))
+            for ia, ib, ic in tris:
+                indices.extend([base + ia, base + ic, base + ib])
+        if include_bottom and tris:
+            base = len(positions)
+            for x, z in pts:
+                positions.append((x, y0, z))
+                normals.append((0.0, -1.0, 0.0))
+                uvs.append(((x - bx0) / max(1e-6, bw), (z - bz0) / max(1e-6, bd)))
+            for ia, ib, ic in tris:
+                indices.extend([base + ia, base + ib, base + ic])
+        return positions, normals, uvs, indices
+
+    def merge_mesh_data(self, chunks: list[tuple[list, list, list, list]]) -> tuple[list, list, list, list]:
+        pos, nrm, uvs, idx = [], [], [], []
+        for cp, cn, cu, ci in chunks:
+            if not cp or not ci:
+                continue
+            off = len(pos)
+            pos.extend(cp)
+            nrm.extend(cn)
+            uvs.extend(cu)
+            idx.extend(i + off for i in ci)
+        return pos, nrm, uvs, idx
+
+    def node_raw_multi_prim(
+        self,
+        name: str,
+        parts: list[tuple[tuple[list, list, list, list], int]],
+        visible: bool = True,
+        parent: int | None = None,
+        extras: dict | None = None,
+    ) -> int:
+        prims = []
+        for (pos, nrm, uvs, idx), mat in parts:
+            if not pos or not idx:
+                continue
+            pos_blob = b"".join(struct.pack("<fff", *p) for p in pos)
+            nrm_blob = b"".join(struct.pack("<fff", *n) for n in nrm)
+            uv_blob = b"".join(struct.pack("<ff", *u) for u in uvs)
+            use32 = len(pos) > 65535
+            idx_blob = b"".join(struct.pack("<I" if use32 else "<H", i) for i in idx)
+            xs, ys, zs = zip(*pos)
+            pos_bv = self._buffer_view(pos_blob, 34962)
+            nrm_bv = self._buffer_view(nrm_blob, 34962)
+            uv_bv = self._buffer_view(uv_blob, 34962)
+            idx_bv = self._buffer_view(idx_blob, 34963)
+            self.accessors.append({
+                "bufferView": pos_bv, "componentType": 5126, "count": len(pos), "type": "VEC3",
+                "min": [min(xs), min(ys), min(zs)], "max": [max(xs), max(ys), max(zs)],
+            })
+            pa = len(self.accessors) - 1
+            self.accessors.append({"bufferView": nrm_bv, "componentType": 5126, "count": len(nrm), "type": "VEC3"})
+            na = len(self.accessors) - 1
+            self.accessors.append({"bufferView": uv_bv, "componentType": 5126, "count": len(uvs), "type": "VEC2"})
+            ua = len(self.accessors) - 1
+            self.accessors.append({"bufferView": idx_bv, "componentType": 5125 if use32 else 5123, "count": len(idx), "type": "SCALAR"})
+            ia = len(self.accessors) - 1
+            prims.append({"attributes": {"POSITION": pa, "NORMAL": na, "TEXCOORD_0": ua}, "indices": ia, "material": mat, "mode": 4})
+        self.meshes.append({"name": "mesh_%d" % len(self.meshes), "primitives": prims})
+        return self._attach_node(name, len(self.meshes) - 1, visible=visible, parent=parent, extras=extras)
+
     def node_flat_polygon(
         self,
         name: str,
@@ -395,41 +553,59 @@ class RichGlbBuilder(vb.GlbBuilder):
         return idx
 
 
+def _build_amenity_boxes_for_item(a: dict) -> list[tuple[float, float, float, float, float, float]]:
+    boxes: list[tuple[float, float, float, float, float, float]] = []
+    px, py, pz = a.get("position_m", [0.0, 0.0, 0.0])
+    w, d, h = a.get("size_m", [18.0, 12.0, 3.0])
+    kind = a.get("kind", "park-plaza")
+    # Lớp 1: Đế / vỉa bao
+    boxes.append((px, py + 0.05, pz, w, 0.10, d))
+    if kind == "school-campus":
+        boxes.append((px, py + h / 2, pz - d * 0.30, w * 0.86, h, d * 0.28))
+        boxes.append((px - w * 0.32, py + h * 0.44, pz + d * 0.08, w * 0.22, h * 0.88, d * 0.52))
+        boxes.append((px + w * 0.32, py + h * 0.44, pz + d * 0.08, w * 0.22, h * 0.88, d * 0.52))
+        boxes.append((px, py + h * 0.42, pz + d * 0.14, 0.18, h * 0.85, 0.18))
+    elif kind == "resort-pool":
+        boxes.append((px, py + 0.22, pz, w * 0.78, 0.28, d * 0.68))
+        boxes.append((px - w * 0.42, py + 0.28, pz, w * 0.14, 0.36, d * 0.86))
+        boxes.append((px + w * 0.38, py + 1.50, pz, w * 0.22, 2.8, d * 0.45))
+    elif kind == "sport-courts":
+        boxes.append((px, py + 0.14, pz, w * 0.82, 0.08, d * 0.78))
+        boxes.append((px, py + 0.55, pz, w * 0.80, 0.90, 0.12))
+        for sx_m in (-1, 1):
+            for sz_m in (-1, 1):
+                boxes.append((px + sx_m * w * 0.44, py + 4.5, pz + sz_m * d * 0.42, 0.25, 9.0, 0.25))
+    elif kind == "kids-playground":
+        boxes.append((px, py + 0.12, pz, w * 0.72, 0.10, d * 0.72))
+        boxes.append((px - w * 0.12, py + 1.9, pz, 2.4, 3.8, 2.4))
+        boxes.append((px + w * 0.18, py + 1.3, pz, 4.2, 2.6, 0.4))
+        boxes.append((px, py + 4.2, pz, w * 0.45, 0.12, d * 0.40))
+    else:  # park-plaza / lobby / clubhouse / dome / other
+        boxes.append((px, py + 0.25, pz, w * 0.42, 0.35, d * 0.42))
+        boxes.append((px, py + 2.2, pz, 4.5, 0.25, 4.5))
+        for sx_m in (-1, 1):
+            for sz_m in (-1, 1):
+                boxes.append((px + sx_m * 1.9, py + 1.1, pz + sz_m * 1.9, 0.22, 2.2, 0.22))
+    return boxes
+
+
 def _build_amenity_boxes(amenities: list[dict]) -> list[tuple[float, float, float, float, float, float]]:
     boxes: list[tuple[float, float, float, float, float, float]] = []
     for a in amenities:
-        px, py, pz = a.get("position_m", [0.0, 0.0, 0.0])
-        w, d, h = a.get("size_m", [18.0, 12.0, 3.0])
-        kind = a.get("kind", "park-plaza")
-        # Lớp 1: Đế / vỉa bao
-        boxes.append((px, py + 0.05, pz, w, 0.10, d))
-        if kind == "school-campus":
-            boxes.append((px, py + h / 2, pz - d * 0.30, w * 0.86, h, d * 0.28))
-            boxes.append((px - w * 0.32, py + h * 0.44, pz + d * 0.08, w * 0.22, h * 0.88, d * 0.52))
-            boxes.append((px + w * 0.32, py + h * 0.44, pz + d * 0.08, w * 0.22, h * 0.88, d * 0.52))
-            boxes.append((px, py + h * 0.42, pz + d * 0.14, 0.18, h * 0.85, 0.18))
-        elif kind == "resort-pool":
-            boxes.append((px, py + 0.22, pz, w * 0.78, 0.28, d * 0.68))
-            boxes.append((px - w * 0.42, py + 0.28, pz, w * 0.14, 0.36, d * 0.86))
-            boxes.append((px + w * 0.38, py + 1.50, pz, w * 0.22, 2.8, d * 0.45))
-        elif kind == "sport-courts":
-            boxes.append((px, py + 0.14, pz, w * 0.82, 0.08, d * 0.78))
-            boxes.append((px, py + 0.55, pz, w * 0.80, 0.90, 0.12))
-            for sx_m in (-1, 1):
-                for sz_m in (-1, 1):
-                    boxes.append((px + sx_m * w * 0.44, py + 4.5, pz + sz_m * d * 0.42, 0.25, 9.0, 0.25))
-        elif kind == "kids-playground":
-            boxes.append((px, py + 0.12, pz, w * 0.72, 0.10, d * 0.72))
-            boxes.append((px - w * 0.12, py + 1.9, pz, 2.4, 3.8, 2.4))
-            boxes.append((px + w * 0.18, py + 1.3, pz, 4.2, 2.6, 0.4))
-            boxes.append((px, py + 4.2, pz, w * 0.45, 0.12, d * 0.40))
-        else:  # park-plaza
-            boxes.append((px, py + 0.25, pz, w * 0.42, 0.35, d * 0.42))
-            boxes.append((px, py + 2.2, pz, 4.5, 0.25, 4.5))
-            for sx_m in (-1, 1):
-                for sz_m in (-1, 1):
-                    boxes.append((px + sx_m * 1.9, py + 1.1, pz + sz_m * 1.9, 0.22, 2.2, 0.22))
+        boxes.extend(_build_amenity_boxes_for_item(a))
     return boxes
+
+
+def _build_amenity_pick_aabbs(amenities: list[dict]) -> dict[str, list[list[float]]]:
+    out: dict[str, list[list[float]]] = {}
+    for a in amenities:
+        key = a.get("key")
+        if not key:
+            continue
+        aabb = _boxes_aabb(_build_amenity_boxes_for_item(a))
+        if aabb:
+            out[str(key)] = aabb
+    return out
 
 
 def _build_tree_boxes(trees: list[dict]) -> tuple[list, list]:
@@ -598,6 +774,15 @@ def _default_behavior_skeleton(cfg: dict, with_preview_media: bool = False) -> d
             bkey = b["key"]
             bnode = f"BLDG__{safe_node_id(bkey)}"
             cx, cz = b.get("center_m", [(-40.0 + bi * 80.0), 0.0])
+            tw_cfg = float(b.get("width_m", TOWER_W))
+            td_cfg = float(b.get("depth_m", TOWER_D))
+            raw_bldg_poly = b.get("footprint_xz_m") or b.get("polygon_m")
+            bldg_footprint_world: list[list[float]] | None = None
+            if isinstance(raw_bldg_poly, list) and len(raw_bldg_poly) >= 3:
+                if b.get("footprint_xz_m"):
+                    bldg_footprint_world = [[round(float(p[0]), 3), round(float(p[1]), 3)] for p in raw_bldg_poly]
+                else:
+                    bldg_footprint_world = [[round(cx + float(p[0]), 3), round(cz + float(p[1]), 3)] for p in raw_bldg_poly]
             floors_out = []
             for f in b.get("floors", []):
                 fkey = f["key"]
@@ -611,18 +796,34 @@ def _default_behavior_skeleton(cfg: dict, with_preview_media: bool = False) -> d
                 if with_preview_media:
                     fl_entry["layout_image"] = f.get("layout_image") or f"layouts/{safe_node_id(bkey)}-{safe_node_id(fkey)}.png"
                 floors_out.append(fl_entry)
+            all_floor_keys = [fl["key"] for fl in floors_out]
             axes_out = []
             for ai, ax in enumerate(b.get("axes", [])):
                 akey = ax["key"]
-                poly = ax.get("polygon_m")
-                if poly:
-                    ax_x = sum(p[0] for p in poly) / len(poly) + cx
-                    ax_z = sum(p[1] for p in poly) / len(poly) + cz
+                poly_world_cfg = ax.get("footprint_xz_m")
+                poly_rel = ax.get("polygon_m")
+                if isinstance(poly_world_cfg, list) and len(poly_world_cfg) >= 3:
+                    fp_world = [[round(float(p[0]), 3), round(float(p[1]), 3)] for p in poly_world_cfg]
+                    ax_x = sum(p[0] for p in fp_world) / len(fp_world)
+                    ax_z = sum(p[1] for p in fp_world) / len(fp_world)
+                elif isinstance(poly_rel, list) and len(poly_rel) >= 3:
+                    fp_world = [[round(cx + float(p[0]), 3), round(cz + float(p[1]), 3)] for p in poly_rel]
+                    ax_x = sum(p[0] for p in fp_world) / len(fp_world)
+                    ax_z = sum(p[1] for p in fp_world) / len(fp_world)
                 else:
                     qx, qz = QUADRANT[ai % 4]
-                    ax_x = cx + qx * (float(b.get("width_m", TOWER_W)) / 2 - 1.5)
-                    ax_z = cz + qz * (float(b.get("depth_m", TOWER_D)) / 2 - 1.5)
-                axes_out.append({
+                    ux = cx + qx * (tw_cfg / 2.0 - UNIT_W / 2.0 - 1.5)
+                    uz = cz + qz * (td_cfg / 2.0 - UNIT_W / 2.0 - 1.5)
+                    fp_world = [
+                        [round(ux - UNIT_W / 2.0, 3), round(uz - UNIT_W / 2.0, 3)],
+                        [round(ux + UNIT_W / 2.0, 3), round(uz - UNIT_W / 2.0, 3)],
+                        [round(ux + UNIT_W / 2.0, 3), round(uz + UNIT_W / 2.0, 3)],
+                        [round(ux - UNIT_W / 2.0, 3), round(uz + UNIT_W / 2.0, 3)],
+                    ]
+                    ax_x = cx + qx * (tw_cfg / 2 - 1.5)
+                    ax_z = cz + qz * (td_cfg / 2 - 1.5)
+                ax_floor_keys = [str(k) for k in ax["floor_keys"]] if isinstance(ax.get("floor_keys"), list) and ax["floor_keys"] else list(all_floor_keys)
+                ax_entry = {
                     "key": akey,
                     "label": ax.get("label") or f"Trục {akey}",
                     "view_anchor": {
@@ -632,19 +833,27 @@ def _default_behavior_skeleton(cfg: dict, with_preview_media: bool = False) -> d
                         "fov_deg": 70,
                         "pitch_range_deg": [-35, 25],
                     },
-                })
+                    "footprint_xz_m": fp_world,
+                    "floor_keys": ax_floor_keys,
+                }
+                axes_out.append(ax_entry)
             top_m = max((fl["base_m"] + fl["height_m"] for fl in floors_out), default=20.0)
-            b_out.append({
+            b_entry = {
                 "key": bkey,
                 "label": b.get("label") or bkey,
                 "node": bnode,
                 "floors": floors_out,
                 "axes": axes_out,
-                "focus_camera": _make_camera_pose([cx, 90.0, cz + 140.0], [cx, top_m / 2.0, cz], fov_deg=45.0, duration_ms=1200),
+                "focus_camera": b.get("focus_camera") or _make_camera_pose([cx, 90.0, cz + 140.0], [cx, top_m / 2.0, cz], fov_deg=45.0, duration_ms=1200),
                 "label_anchor_m": [round(cx, 3), round(top_m + 3.0, 3), round(cz, 3)],
-            })
+            }
+            if bldg_footprint_world:
+                b_entry["footprint_xz_m"] = bldg_footprint_world
+            b_out.append(b_entry)
             for fl in floors_out:
                 for ax in axes_out:
+                    if ax.get("floor_keys") and fl["key"] not in ax["floor_keys"]:
+                        continue
                     ucode = f"{bkey}-{fl['key']}-{ax['key']}".upper()
                     unit_entry = {
                         "unit_code": ucode,
@@ -692,16 +901,31 @@ def _default_behavior_skeleton(cfg: dict, with_preview_media: bool = False) -> d
                 behavior["units"].append(u_entry)
         behavior["zones"] = z_out
 
+    valid_amenity_kinds = {"school-campus", "sport-courts", "kids-playground", "park-plaza", "resort-pool", "lobby", "clubhouse", "dome", "other"}
     for idx, am in enumerate(cfg.get("amenities", [])):
         akey = am["key"]
+        pos = [round(float(v), 3) for v in am.get("position_m", [0.0, 0.0, 0.0])]
         am_entry = {
             "key": akey,
             "label": am.get("label") or akey,
-            "position_m": [round(float(v), 3) for v in am.get("position_m", [0.0, 0.0, 0.0])],
+            "position_m": pos,
             "order": int(am.get("order", idx + 1)),
             "priority": int(am.get("priority", 1)),
             "description": am.get("description") or am.get("label") or akey,
+            "focus_camera": am.get("focus_camera") or _make_camera_pose(
+                [pos[0] + 24.0, pos[1] + 28.0, pos[2] + 32.0],
+                [pos[0], pos[1] + 1.5, pos[2]],
+                fov_deg=45.0,
+                duration_ms=900,
+            ),
         }
+        if am.get("icon"):
+            am_entry["icon"] = str(am["icon"])
+        if am.get("kind") in valid_amenity_kinds:
+            am_entry["kind"] = am["kind"]
+        am_aabb = _boxes_aabb(_build_amenity_boxes_for_item(am))
+        if am_aabb:
+            am_entry["pick_aabb_m"] = am_aabb
         if with_preview_media:
             am_entry["image"] = am.get("image") or f"amenities/{safe_node_id(akey)}.png"
         behavior["amenities"]["items"].append(am_entry)
@@ -733,10 +957,16 @@ def _build_project_from_behavior(behavior: dict, out_dir: str, cfg: dict | None 
     gb.node_boxes_uv("DECOR__ground", [(gcx, -0.1, gcz, gw, 0.2, gd)], m_ground)
     gb.node_boxes_uv("DECOR__internal_road", [(0.0, 0.02, 0.0, gw * 0.85, 0.04, 8.0), (0.0, 0.02, 0.0, 8.0, 0.04, gd * 0.85)], m_road)
 
-    if cfg and cfg.get("amenities"):
-        am_boxes = _build_amenity_boxes(cfg["amenities"])
+    amenity_src = (cfg or {}).get("amenities") or (behavior.get("amenities") or {}).get("items") or []
+    if amenity_src:
+        am_boxes = _build_amenity_boxes(amenity_src)
         if am_boxes:
             gb.node_boxes_uv("DECOR__amenities", am_boxes, m_amenity)
+        am_aabbs = _build_amenity_pick_aabbs(amenity_src)
+        for item in (behavior.get("amenities") or {}).get("items") or []:
+            k = item.get("key")
+            if k in am_aabbs and not item.get("pick_aabb_m"):
+                item["pick_aabb_m"] = am_aabbs[k]
     if cfg and cfg.get("trees"):
         trunks, crowns = _build_tree_boxes(cfg["trees"])
         if trunks or crowns:
@@ -761,31 +991,86 @@ def _build_project_from_behavior(behavior: dict, out_dir: str, cfg: dict | None 
         floors = bl["floors"]
         top = max(f["base_m"] + f["height_m"] for f in floors)
         axes_cfg = {a["key"]: a for a in cb.get("axes", [])}
+        axes_beh = {a["key"]: a for a in bl.get("axes", [])}
         axes_order = [a["key"] for a in bl["axes"]]
 
+        raw_fp = bl.get("footprint_xz_m") or cb.get("footprint_xz_m")
+        if not raw_fp and cb.get("polygon_m"):
+            raw_fp = [[cx + float(p[0]), cz + float(p[1])] for p in cb["polygon_m"]]
+        bldg_poly = _ensure_ccw_xz([(float(p[0]), float(p[1])) for p in raw_fp]) if isinstance(raw_fp, list) and len(raw_fp) >= 3 else None
+
         grp = gb.node(bl["node"])
-        gb.node_boxes_uv(
-            bl["node"] + "__SHELL",
-            [(cx, top / 2.0, cz, tw, top, td), (cx, top + 0.6, cz, tw * 0.5, 1.2, td * 0.5)],
-            m_shell,
-            uv_scale=(2.0, max(1.0, top / 6.0)),
-            parent=grp,
-        )
-        for f in floors:
-            f_boxes_ext, f_boxes_slab = _build_floor_shell_boxes(cx, cz, tw, td, float(f["base_m"]), float(f["height_m"]))
-            top_uv = (cx - tw / 2.0, cz - td / 2.0, tw, td)
-            fn = gb.node_multi_prim(
-                f["node"],
-                [(f_boxes_ext, m_floor_ext, (2.0, 1.0), None), (f_boxes_slab, m_floor_slab, (1.0, 1.0), top_uv)],
-                visible=False,
+        if bldg_poly:
+            rim_poly = _offset_polygon_outward(bldg_poly, 0.22)
+            shell_chunks = [
+                gb.polygon_prism_to_mesh_data(bldg_poly, 0.0, top, uv_scale=(2.0, max(1.0, top / 6.0))),
+                gb.polygon_prism_to_mesh_data(rim_poly, 0.0, 0.32, uv_scale=(1.0, 1.0)),
+                gb.polygon_prism_to_mesh_data(rim_poly, max(0.0, top - 0.36), top + 0.08, uv_scale=(1.0, 1.0)),
+            ]
+            for f in floors[::max(1, len(floors) // 3)]:
+                belt_y = float(f["base_m"]) + float(f["height_m"]) - 0.14
+                if 0.6 < belt_y < top - 0.6:
+                    shell_chunks.append(gb.polygon_prism_to_mesh_data(_offset_polygon_outward(bldg_poly, 0.14), belt_y, belt_y + 0.18))
+            gb.node_raw_multi_prim(bl["node"] + "__SHELL", [(gb.merge_mesh_data(shell_chunks), m_shell)], parent=grp)
+            fp_xs = [p[0] for p in bldg_poly]
+            fp_zs = [p[1] for p in bldg_poly]
+            poly_top_uv = (min(fp_xs), min(fp_zs), max(1e-6, max(fp_xs) - min(fp_xs)), max(1e-6, max(fp_zs) - min(fp_zs)))
+            inner_poly = _offset_polygon_outward(bldg_poly, -0.24)
+            floor_rim_poly = _offset_polygon_outward(bldg_poly, 0.14)
+        else:
+            rim_w, rim_d = tw + 0.36, td + 0.36
+            shell_boxes = [
+                (cx, top / 2.0, cz, tw, top, td),
+                (cx, 0.16, cz, rim_w, 0.32, rim_d),
+                (cx, top - 0.14, cz, rim_w, 0.36, rim_d),
+                (cx, top + 0.6, cz, tw * 0.5, 1.2, td * 0.5),
+            ]
+            gb.node_boxes_uv(
+                bl["node"] + "__SHELL",
+                shell_boxes,
+                m_shell,
+                uv_scale=(2.0, max(1.0, top / 6.0)),
                 parent=grp,
             )
-            y_top_slab = float(f["base_m"]) + float(f["height_m"]) - 0.18
+            poly_top_uv = (cx - tw / 2.0, cz - td / 2.0, tw, td)
+            inner_poly = None
+            floor_rim_poly = None
+
+        for f in floors:
+            f_base = float(f["base_m"])
+            f_h = float(f["height_m"])
+            if bldg_poly and inner_poly and floor_rim_poly:
+                ext_chunks = [
+                    gb.polygon_prism_to_mesh_data(bldg_poly, f_base, f_base + f_h, uv_scale=(2.0, 1.0), include_top=False, include_bottom=False),
+                    gb.polygon_prism_to_mesh_data(floor_rim_poly, f_base + f_h - 0.18, f_base + f_h, uv_scale=(1.0, 1.0)),
+                ]
+                slab_h = max(0.25, f_h - 0.18)
+                slab_data = gb.polygon_prism_to_mesh_data(inner_poly, f_base, f_base + slab_h, uv_scale=(1.0, 1.0), top_uv_bounds=poly_top_uv)
+                fn = gb.node_raw_multi_prim(
+                    f["node"],
+                    [(gb.merge_mesh_data(ext_chunks), m_floor_ext), (slab_data, m_floor_slab)],
+                    visible=False,
+                    parent=grp,
+                )
+            else:
+                f_boxes_ext, f_boxes_slab = _build_floor_shell_boxes(cx, cz, tw, td, f_base, f_h)
+                fn = gb.node_multi_prim(
+                    f["node"],
+                    [(f_boxes_ext, m_floor_ext, (2.0, 1.0), None), (f_boxes_slab, m_floor_slab, (1.0, 1.0), poly_top_uv)],
+                    visible=False,
+                    parent=grp,
+                )
+            y_top_slab = f_base + f_h - 0.18
             for u in units_by_bf.get((bl["key"], f["key"]), []):
                 ax_info = axes_cfg.get(u["axis"], {})
+                ax_b = axes_beh.get(u["axis"], {})
                 poly_rel = ax_info.get("polygon_m")
+                poly_world_beh = ax_b.get("footprint_xz_m")
                 if poly_rel and len(poly_rel) >= 3:
                     poly_world = [(cx + float(p[0]), cz + float(p[1])) for p in poly_rel]
+                    gb.node_flat_polygon(u["node"], poly_world, y_top_slab, m_unit, visible=False, parent=fn)
+                elif isinstance(poly_world_beh, list) and len(poly_world_beh) >= 3:
+                    poly_world = [(float(p[0]), float(p[1])) for p in poly_world_beh]
                     gb.node_flat_polygon(u["node"], poly_world, y_top_slab, m_unit, visible=False, parent=fn)
                 else:
                     qx, qz = QUADRANT[axes_order.index(u["axis"]) % 4]

@@ -64,6 +64,36 @@
         "Keeps assets.context optional so skipping context.glb works cleanly",
         "Never proposes WebView as a mobile fallback (native 3D or native 2D only)"
       ]
+    },
+    {
+      "id": 7,
+      "slug": "floor_hover_soldout_guard_and_axis_footprint",
+      "prompt": "Dự án cao tầng cần hover từng tầng hiện vòng sáng ôm thân tòa, tầng hết hàng báo hết hàng và không cho cắt tầng + ẩn khỏi danh sách tầng; khi cắt tầng còn hàng thì các căn đã hết hàng phải phủ xám mờ 0.16 và bấm vào báo hết hàng không nhảy sang tòa khác.",
+      "expectations": [
+        "Emits axes[].footprint_xz_m and axes[].floor_keys in behavior.json for every highrise axis (passes lint_io.py output --strict without OUTPUT_AXIS_FOOTPRINT_MISSING)",
+        "Specifies sold-out floor hover collar tone (#9CA3AF/#B45309), click toast blocking floor-cut, and hiding sold-out floors from the floor selector",
+        "Specifies sold-out unit overlay (#64748B at 0.16 alpha, hover #475569 at 0.36) and raycast absorption on cut_floor_surface so clicks never jump to another tower"
+      ]
+    },
+    {
+      "id": 8,
+      "slug": "curved_tower_outline_and_internal_amenity_click",
+      "prompt": "Tạo gói 3D tòa tháp mặt bằng cánh hoa/đa giác có viền ngoài rõ nét và 3 tiện ích nội khu (bể bơi, trường mầm non, quảng trường) cho phép bấm trực tiếp vào nhãn hoặc khối 3D tiện ích để bay camera cận cảnh.",
+      "expectations": [
+        "Uses building.footprint_xz_m to extrude polygonal BLDG__*__SHELL with exterior perimeter cornice/outline rims and matching polygonal FLOOR__* nodes",
+        "Populates amenities.items[] with kind, focus_camera (validated within 1.5 deg), and pick_aabb_m matching DECOR__amenities",
+        "Passes lint_io.py input, generate_bundle.py, validate_bundle.py --strict, and lint_io.py output --input --strict with 0 errors and 0 warnings"
+      ]
+    },
+    {
+      "id": 9,
+      "slug": "agent_io_lint_preflight_and_fidelity",
+      "prompt": "Kiểm tra đầu vào thiếu tọa độ origin_geo và chứa số điện thoại/giá bán trước khi sinh 3D, đồng thời đối chiếu đầu ra sau khi sinh để đảm bảo không rơi rớt mã căn hộ.",
+      "expectations": [
+        "Runs lint_io.py input --strict catching INPUT_MISSING_REQUIRED (with ask_user_prompt) and INPUT_PII_OR_LIVE_LEAK without inventing coordinates",
+        "Runs lint_io.py output <out_dir> --input <config> --strict verifying 0 IO_UNIT_DROPPED and 0 IO_UNIT_HALLUCINATED findings",
+        "Uses --fix only for deterministic metadata (sha256, bytes, triangles, pick_aabb_m, camera pitch/bearing)"
+      ]
     }
   ]
 }

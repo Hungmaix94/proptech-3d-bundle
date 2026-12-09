@@ -78,6 +78,14 @@
       "should_trigger": false
     },
     {
+      "query": "cấu hình tiện ích nội khu bể bơi sân thể thao với focus_camera và pick_aabb_m để bấm bay camera trên bản đồ 3D",
+      "should_trigger": true
+    },
+    {
+      "query": "bổ sung footprint_xz_m cho các trục tầng cắt để hiện ô căn hết hàng và chặn hover/click tầng hết hàng trên mô hình 3D",
+      "should_trigger": true
+    },
+    {
       "query": "cập nhật tài liệu BRD và Test Spec cho luồng giữ chỗ căn hộ trên Plane",
       "should_trigger": false
     }
