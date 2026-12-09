@@ -677,6 +677,11 @@ def _default_behavior_skeleton(cfg: dict, with_preview_media: bool = False) -> d
         xz_to_lnglat(bounds["min_x"], bounds["max_z"], origin),
     ]
     has_ctx = cfg.get("include_context", True)
+    span_cfg = max(float(bounds["max_x"]) - float(bounds["min_x"]), float(bounds["max_z"]) - float(bounds["min_z"]))
+    cam_y = max(170.0, round(span_cfg * 0.52, 1))
+    cam_z = max(250.0, round(span_cfg * 0.72, 1))
+    max_dist_m = max(1800, int(round(span_cfg * 5.0)))
+    collapse_dist_m = max(1400, int(round(span_cfg * 3.8)))
     behavior = {
         "schema_version": "1.1",
         "project_ref": {
@@ -695,17 +700,17 @@ def _default_behavior_skeleton(cfg: dict, with_preview_media: bool = False) -> d
             "ground": {"map": None, "satellite": None},
         },
         "camera": {
-            "initial": _make_camera_pose([0.0, 170.0, 250.0], [0.0, 0.0, 0.0], fov_deg=45.0, duration_ms=0),
+            "initial": _make_camera_pose([0.0, cam_y, cam_z], [0.0, 0.0, 0.0], fov_deg=45.0, duration_ms=0),
             "constraints": {
                 "min_pitch_deg": 10,
                 "max_pitch_deg": 80,
                 "min_distance_m": 25,
-                "max_distance_m": 1800,
+                "max_distance_m": max_dist_m,
                 "bounds_m": bounds,
             },
             "north_bearing_deg": 0,
             "auto_rotate": {"enabled_default": False, "deg_per_s": 4, "center_m": [0.0, 20.0, 0.0]},
-            "collapse_distance_m": 1400,
+            "collapse_distance_m": collapse_dist_m,
             "collapse_pin_m": [0.0, 40.0, 0.0],
             "mode_2d_pitch_deg": 0,
         },
@@ -797,8 +802,10 @@ def _default_behavior_skeleton(cfg: dict, with_preview_media: bool = False) -> d
                     fl_entry["layout_image"] = f.get("layout_image") or f"layouts/{safe_node_id(bkey)}-{safe_node_id(fkey)}.png"
                 floors_out.append(fl_entry)
             all_floor_keys = [fl["key"] for fl in floors_out]
+            axes_raw = b.get("axes", [])
+            n_axes = len(axes_raw)
             axes_out = []
-            for ai, ax in enumerate(b.get("axes", [])):
+            for ai, ax in enumerate(axes_raw):
                 akey = ax["key"]
                 poly_world_cfg = ax.get("footprint_xz_m")
                 poly_rel = ax.get("polygon_m")
@@ -810,7 +817,7 @@ def _default_behavior_skeleton(cfg: dict, with_preview_media: bool = False) -> d
                     fp_world = [[round(cx + float(p[0]), 3), round(cz + float(p[1]), 3)] for p in poly_rel]
                     ax_x = sum(p[0] for p in fp_world) / len(fp_world)
                     ax_z = sum(p[1] for p in fp_world) / len(fp_world)
-                else:
+                elif n_axes <= 4:
                     qx, qz = QUADRANT[ai % 4]
                     ux = cx + qx * (tw_cfg / 2.0 - UNIT_W / 2.0 - 1.5)
                     uz = cz + qz * (td_cfg / 2.0 - UNIT_W / 2.0 - 1.5)
@@ -822,13 +829,33 @@ def _default_behavior_skeleton(cfg: dict, with_preview_media: bool = False) -> d
                     ]
                     ax_x = cx + qx * (tw_cfg / 2 - 1.5)
                     ax_z = cz + qz * (td_cfg / 2 - 1.5)
+                else:
+                    cols_ax = max(1, math.ceil(n_axes / 2.0))
+                    row_idx = 0 if ai < cols_ax else 1
+                    col_idx = ai if row_idx == 0 else (ai - cols_ax)
+                    usable_w = max(8.0, tw_cfg - 2.4)
+                    cell_w = usable_w / cols_ax
+                    half_cw = max(0.8, cell_w / 2.0 - 0.18)
+                    corridor_half = 1.4
+                    wing_d = max(3.0, td_cfg / 2.0 - corridor_half - 1.0)
+                    ux = cx - usable_w / 2.0 + (col_idx + 0.5) * cell_w
+                    uz = (cz - corridor_half - wing_d / 2.0) if row_idx == 0 else (cz + corridor_half + wing_d / 2.0)
+                    half_cd = max(0.8, wing_d / 2.0 - 0.18)
+                    fp_world = [
+                        [round(ux - half_cw, 3), round(uz - half_cd, 3)],
+                        [round(ux + half_cw, 3), round(uz - half_cd, 3)],
+                        [round(ux + half_cw, 3), round(uz + half_cd, 3)],
+                        [round(ux - half_cw, 3), round(uz + half_cd, 3)],
+                    ]
+                    ax_x = ux
+                    ax_z = uz + (-half_cd if row_idx == 0 else half_cd)
                 ax_floor_keys = [str(k) for k in ax["floor_keys"]] if isinstance(ax.get("floor_keys"), list) and ax["floor_keys"] else list(all_floor_keys)
                 ax_entry = {
                     "key": akey,
                     "label": ax.get("label") or f"Trục {akey}",
                     "view_anchor": {
                         "anchor_xz_m": [round(ax_x, 3), round(ax_z, 3)],
-                        "look_direction_deg": float(ax.get("look_direction_deg", (ai * 90 + 45) % 360)),
+                        "look_direction_deg": float(ax.get("look_direction_deg", (0.0 if ai < max(1, math.ceil(n_axes / 2.0)) else 180.0) if n_axes > 4 else ((ai * 90 + 45) % 360))),
                         "eye_height_m": 1.6,
                         "fov_deg": 70,
                         "pitch_range_deg": [-35, 25],
@@ -850,24 +877,46 @@ def _default_behavior_skeleton(cfg: dict, with_preview_media: bool = False) -> d
             if bldg_footprint_world:
                 b_entry["footprint_xz_m"] = bldg_footprint_world
             b_out.append(b_entry)
-            for fl in floors_out:
-                for ax in axes_out:
-                    if ax.get("floor_keys") and fl["key"] not in ax["floor_keys"]:
-                        continue
-                    ucode = f"{bkey}-{fl['key']}-{ax['key']}".upper()
+            explicit_b_units = b.get("units") if isinstance(b.get("units"), list) and b.get("units") else None
+            fl_by_key = {fl["key"]: fl for fl in floors_out}
+            if explicit_b_units:
+                for u in explicit_b_units:
+                    ucode = str(u["unit_code"]).strip().upper()
+                    fl_k = str(u["floor"])
+                    ax_k = str(u["axis"])
+                    fl_obj = fl_by_key.get(fl_k)
                     unit_entry = {
                         "unit_code": ucode,
                         "node": f"UNIT__{safe_node_id(ucode)}",
                         "kind": "apartment",
                         "building": bkey,
-                        "floor": fl["key"],
-                        "axis": ax["key"],
+                        "floor": fl_k,
+                        "axis": ax_k,
                         "pick_aabb_m": [[0, 0, 0], [1, 1, 1]],
                         "vr360_path": None,
                     }
-                    if with_preview_media and fl.get("layout_image"):
-                        unit_entry["layout"] = {"image": fl["layout_image"], "bbox_norm": [0.1, 0.1, 0.35, 0.35]}
+                    if with_preview_media and fl_obj and fl_obj.get("layout_image"):
+                        unit_entry["layout"] = {"image": fl_obj["layout_image"], "bbox_norm": [0.1, 0.1, 0.35, 0.35]}
                     behavior["units"].append(unit_entry)
+            else:
+                for fl in floors_out:
+                    for ax in axes_out:
+                        if ax.get("floor_keys") and fl["key"] not in ax["floor_keys"]:
+                            continue
+                        ucode = f"{bkey}-{fl['key']}-{ax['key']}".upper()
+                        unit_entry = {
+                            "unit_code": ucode,
+                            "node": f"UNIT__{safe_node_id(ucode)}",
+                            "kind": "apartment",
+                            "building": bkey,
+                            "floor": fl["key"],
+                            "axis": ax["key"],
+                            "pick_aabb_m": [[0, 0, 0], [1, 1, 1]],
+                            "vr360_path": None,
+                        }
+                        if with_preview_media and fl.get("layout_image"):
+                            unit_entry["layout"] = {"image": fl["layout_image"], "bbox_norm": [0.1, 0.1, 0.35, 0.35]}
+                        behavior["units"].append(unit_entry)
         behavior["buildings"] = b_out
 
     if typology in ("lowrise", "mixed"):
@@ -944,7 +993,7 @@ def _build_project_from_behavior(behavior: dict, out_dir: str, cfg: dict | None 
     m_floor_ext = gb.material([0.92, 0.90, 0.86, 1.0], roughness=0.6, texture=t_facade)
     m_floor_slab = gb.material([1.0, 1.0, 1.0, 1.0], roughness=0.75, texture=t_layout)
     m_unit = gb.material([0.20, 0.60, 0.95, 0.58], roughness=0.35, double_sided=True)
-    m_house = gb.material([0.90, 0.78, 0.62, 1.0], roughness=0.8)
+    m_house = gb.material([0.95, 0.91, 0.85, 1.0], roughness=0.65, texture=t_facade)
     m_amenity = gb.material([0.32, 0.68, 0.74, 1.0], roughness=0.65)
     m_trunk = gb.material([0.42, 0.30, 0.20, 1.0], roughness=0.9)
     m_crown = gb.material([0.24, 0.58, 0.30, 1.0], roughness=0.85)
@@ -955,7 +1004,11 @@ def _build_project_from_behavior(behavior: dict, out_dir: str, cfg: dict | None 
     gcx = (bounds["min_x"] + bounds["max_x"]) / 2.0
     gcz = (bounds["min_z"] + bounds["max_z"]) / 2.0
     gb.node_boxes_uv("DECOR__ground", [(gcx, -0.1, gcz, gw, 0.2, gd)], m_ground)
-    gb.node_boxes_uv("DECOR__internal_road", [(0.0, 0.02, 0.0, gw * 0.85, 0.04, 8.0), (0.0, 0.02, 0.0, 8.0, 0.04, gd * 0.85)], m_road)
+    road_boxes = cfg.get("road_boxes_m") if isinstance(cfg, dict) and isinstance(cfg.get("road_boxes_m"), list) and cfg.get("road_boxes_m") else [
+        (0.0, 0.02, 0.0, gw * 0.85, 0.04, 8.0),
+        (0.0, 0.02, 0.0, 8.0, 0.04, gd * 0.85),
+    ]
+    gb.node_boxes_uv("DECOR__internal_road", [tuple(float(v) for v in rb) for rb in road_boxes], m_road)
 
     amenity_src = (cfg or {}).get("amenities") or (behavior.get("amenities") or {}).get("items") or []
     if amenity_src:
@@ -1279,6 +1332,26 @@ def finalize_bundle(
     }
 
 
+def _infer_amenity_kind(label: str) -> str:
+    low = label.lower()
+    if any(w in low for w in ("bể bơi", "be boi", "pool", "swim")):
+        return "resort-pool"
+    if any(w in low for w in ("club", "hội quán", "sảnh", "lobby")):
+        return "clubhouse"
+    if any(w in low for w in ("pickle", "tennis", "thể thao", "sân", "sport", "court")):
+        return "sport-courts"
+    if any(w in low for w in ("trường", "mầm non", "school", "campus")):
+        return "school-campus"
+    if any(w in low for w in ("trẻ em", "kids", "playground")):
+        return "kids-playground"
+    return "park-plaza"
+
+
+def _natural_sort_key(raw_key: str):
+    m_num = re.fullmatch(r"([A-Za-z_-]*?)(\d+)", str(raw_key).strip())
+    return (0, m_num.group(1), int(m_num.group(2))) if m_num else (1, str(raw_key), 0)
+
+
 def _cfg_from_intake_dir(intake_dir: str) -> dict:
     def _load(fn: str, default):
         p = os.path.join(intake_dir, fn)
@@ -1290,45 +1363,217 @@ def _cfg_from_intake_dir(intake_dir: str) -> dict:
     project = _load("project.json", {})
     units = _load("units.json", [])
     b_raw = _load("buildings.json", {})
+    map_data = _load("map.json", {})
     osm = _load("osm_context.json", {})
     manifest = _load("intake-manifest.json", {})
 
     slug = project.get("slug") or manifest.get("slug") or os.path.basename(intake_dir)
     typology = manifest.get("typology") or ("lowrise" if any(u.get("zone") for u in units) else "highrise")
-    lat = float(project.get("latitude") or (manifest.get("origin_geo") or {}).get("lat") or 21.0285)
-    lng = float(project.get("longitude") or (manifest.get("origin_geo") or {}).get("lng") or 105.8542)
+    lat = float(project.get("latitude") or (manifest.get("origin_geo") or {}).get("lat"))
+    lng = float(project.get("longitude") or (manifest.get("origin_geo") or {}).get("lng"))
+
+    b_meta: dict[str, dict] = {}
+    for b_item in (b_raw.get("buildings") if isinstance(b_raw, dict) else []) or project.get("buildings") or []:
+        if isinstance(b_item, dict):
+            bk = str(b_item.get("code") or b_item.get("slug") or b_item.get("name") or "").strip()
+            if bk:
+                b_meta[bk] = b_item
 
     cfg: dict = {
         "slug": slug,
         "name": project.get("display_name") or project.get("name") or slug,
-        "developer": project.get("investor_name") or "PropTech",
+        "developer": project.get("investor_name") or project.get("developer_name") or "PropTech",
         "typology": typology,
         "meta_kind": "production",
         "origin_geo": {"lat": lat, "lng": lng, "timezone": "Asia/Ho_Chi_Minh"},
         "osm_context": osm,
     }
+
+    raw_amenities = project.get("amenities") if isinstance(project.get("amenities"), list) else []
+    amenities_cfg = []
+    n_am = len(raw_amenities)
+    for ai, am in enumerate(raw_amenities):
+        if not isinstance(am, dict):
+            continue
+        alabel = str(am.get("name") or am.get("label") or f"Amenity {ai + 1}").strip()
+        akey = safe_node_id(f"am-{ai + 1}-{am.get('id') or (ai + 1)}").lower()
+        kind = _infer_amenity_kind(alabel)
+        ax_pos = round((ai - (n_am - 1) / 2.0) * 34.0, 2)
+        amenities_cfg.append({
+            "key": akey,
+            "label": alabel,
+            "kind": kind,
+            "position_m": [ax_pos, 0.0, 0.0],
+            "size_m": [20.0, 14.0, 3.2] if kind in ("clubhouse", "school-campus") else [18.0, 12.0, 1.8],
+            "order": ai + 1,
+            "priority": 1 if ai < 2 else 2,
+        })
+    if amenities_cfg:
+        cfg["amenities"] = amenities_cfg
+
+    max_extent_x = 160.0
+    max_extent_z = 140.0
+
     if typology in ("highrise", "mixed"):
         by_b: dict[str, list[dict]] = {}
         for u in units:
             if u.get("building"):
-                by_b.setdefault(u["building"], []).append(u)
+                by_b.setdefault(str(u["building"]), []).append(u)
         buildings_cfg = []
-        for idx, (bkey, bl_units) in enumerate(sorted(by_b.items())):
-            floors_seen = sorted({str(u["floor"]) for u in bl_units})
-            axes_seen = sorted({str(u["axis"]) for u in bl_units})
+        nb = max(1, len(by_b))
+        for idx, (bkey, bl_units) in enumerate(sorted(by_b.items(), key=lambda kv: _natural_sort_key(kv[0]))):
+            floors_seen = sorted({str(u["floor"]) for u in bl_units}, key=_natural_sort_key)
+            axes_seen = sorted({str(u["axis"]) for u in bl_units}, key=_natural_sort_key)
             floors = [{"key": fk, "label": f"Tầng {fk}", "base_m": round(fi * 3.3, 2), "height_m": 3.3} for fi, fk in enumerate(floors_seen)]
             axes = [{"key": ak, "label": f"Trục {ak}"} for ak in axes_seen]
-            buildings_cfg.append({"key": bkey, "label": f"Toà {bkey}", "center_m": [(-40.0 + idx * 80.0), 0.0], "floors": floors, "axes": axes})
+            cols_ax = max(2, math.ceil(len(axes_seen) / 2.0))
+            tw = max(30.0, min(68.0, cols_ax * 7.2 + 4.0))
+            td = 28.0
+            bx = round((idx - (nb - 1) / 2.0) * (tw + 26.0), 2)
+            bz = -42.0 if amenities_cfg else 0.0
+            meta_b = b_meta.get(bkey, {})
+            blabel = meta_b.get("display_name") or meta_b.get("name") or f"Tòa {bkey}"
+            buildings_cfg.append({
+                "key": bkey,
+                "label": blabel,
+                "center_m": [bx, bz],
+                "width_m": tw,
+                "depth_m": td,
+                "floors": floors,
+                "axes": axes,
+                "units": bl_units,
+            })
+            max_extent_x = max(max_extent_x, abs(bx) + tw / 2.0 + 45.0)
+            max_extent_z = max(max_extent_z, abs(bz) + td / 2.0 + 55.0)
         cfg["buildings"] = buildings_cfg
+
     if typology in ("lowrise", "mixed"):
         by_z: dict[str, list[dict]] = {}
         for u in units:
             if u.get("zone"):
-                by_z.setdefault(u["zone"], []).append(u)
-        cfg["zones"] = [
-            {"key": zk, "label": f"Phân khu {zk}", "center_m": [(-50.0 + zi * 100.0), 0.0], "units": z_units}
-            for zi, (zk, z_units) in enumerate(sorted(by_z.items()))
-        ]
+                by_z.setdefault(str(u["zone"]), []).append(u)
+        pin_xy: dict[str, tuple[float, float]] = {}
+        if isinstance(map_data, dict):
+            for layer in map_data.get("layers") or []:
+                if not isinstance(layer, dict):
+                    continue
+                for pin in layer.get("unit_pins") or []:
+                    if not isinstance(pin, dict):
+                        continue
+                    pcode = re.sub(r"\s+", "", str(pin.get("unit_number") or pin.get("unitCode") or "")).upper()
+                    if pcode and pin.get("x") is not None and pin.get("y") is not None:
+                        pin_xy[pcode] = (float(pin["x"]), float(pin["y"]))
+        zone_keys = sorted(by_z.keys(), key=_natural_sort_key)
+        if pin_xy:
+            def _zone_order(zk: str):
+                pts = [pin_xy[u["unit_code"]] for u in by_z[zk] if u["unit_code"] in pin_xy]
+                if pts:
+                    avg_y = sum(p[1] for p in pts) / len(pts)
+                    avg_x = sum(p[0] for p in pts) / len(pts)
+                    return (0, round(avg_y / 20.0), avg_x, _natural_sort_key(zk))
+                return (1, 0, 0.0, _natural_sort_key(zk))
+            zone_keys = sorted(by_z.keys(), key=_zone_order)
+
+        nz = max(1, len(zone_keys))
+        z_cols = max(1, min(5, math.ceil(math.sqrt(nz * 1.25))))
+        z_rows = max(1, math.ceil(nz / z_cols))
+
+        block_specs = []
+        for zk in zone_keys:
+            zu = sorted(by_z[zk], key=lambda u: _natural_sort_key(u["unit_code"]))
+            u_cols = max(1, min(len(zu), 6))
+            u_rows = max(1, math.ceil(len(zu) / u_cols))
+            is_villa = zk.startswith("BT") or any(u.get("kind") == "villa" for u in zu)
+            is_shop = zk.startswith("SH") or any(u.get("kind") == "shophouse" for u in zu)
+            lw = 10.0 if is_villa else (6.5 if is_shop else 6.0)
+            ld = 14.0 if is_villa else (15.0 if is_shop else 13.5)
+            lh = 10.2 if is_villa else (14.2 if is_shop else 10.8)
+            gap_x = 2.4 if is_villa else 0.8
+            gap_z = 4.5
+            bw = u_cols * lw + max(0, u_cols - 1) * gap_x
+            bd = u_rows * ld + max(0, u_rows - 1) * gap_z
+            block_specs.append((zk, zu, u_cols, u_rows, lw, ld, lh, gap_x, gap_z, bw, bd))
+
+        col_widths = [0.0] * z_cols
+        row_depths = [0.0] * z_rows
+        for idx, spec in enumerate(block_specs):
+            r_i, c_i = divmod(idx, z_cols)
+            col_widths[c_i] = max(col_widths[c_i], spec[9])
+            row_depths[r_i] = max(row_depths[r_i], spec[10])
+
+        avenue_w = 14.0
+        plaza_gap = 34.0 if amenities_cfg else 0.0
+        total_w = sum(col_widths) + max(0, z_cols - 1) * avenue_w
+        half_row = z_rows // 2
+        total_d = sum(row_depths) + max(0, z_rows - 1) * avenue_w + (plaza_gap if z_rows > 1 else 28.0)
+
+        col_centers = []
+        cur_x = -total_w / 2.0
+        for cw in col_widths:
+            col_centers.append(cur_x + cw / 2.0)
+            cur_x += cw + avenue_w
+
+        row_centers = []
+        if z_rows == 1:
+            row_centers.append(36.0 if amenities_cfg else 0.0)
+        else:
+            north_d = sum(row_depths[:half_row]) + max(0, half_row - 1) * avenue_w
+            cur_z = -(plaza_gap / 2.0 + avenue_w / 2.0 + north_d)
+            for r_i in range(z_rows):
+                if r_i == half_row:
+                    cur_z = plaza_gap / 2.0 + avenue_w / 2.0
+                rd = row_depths[r_i]
+                row_centers.append(cur_z + rd / 2.0)
+                cur_z += rd + avenue_w
+
+        zones_cfg = []
+        road_boxes = [(0.0, 0.02, 0.0, total_w + 36.0, 0.04, 10.0)]
+        tree_items = []
+        for tx in range(int(-total_w // 2), int(total_w // 2) + 1, 22):
+            tree_items.append({"species": "shade-broadleaf", "position_m": [float(tx), 0.0, -11.0], "scale": 1.05})
+            tree_items.append({"species": "shade-broadleaf", "position_m": [float(tx), 0.0, 11.0], "scale": 1.05})
+
+        for c_i in range(z_cols - 1):
+            rx = (col_centers[c_i] + col_widths[c_i] / 2.0 + col_centers[c_i + 1] - col_widths[c_i + 1] / 2.0) / 2.0
+            road_boxes.append((round(rx, 2), 0.02, 0.0, 8.5, 0.04, total_d + 36.0))
+        for r_i in range(z_rows):
+            rz_edge = row_centers[r_i] + row_depths[r_i] / 2.0 + avenue_w / 2.0
+            road_boxes.append((0.0, 0.02, round(rz_edge, 2), total_w + 36.0, 0.04, 8.0))
+
+        for idx, (zk, zu, u_cols, u_rows, lw, ld, lh, gap_x, gap_z, bw, bd) in enumerate(block_specs):
+            r_i, c_i = divmod(idx, z_cols)
+            zcx = round(col_centers[c_i], 2)
+            zcz = round(row_centers[r_i], 2)
+            placed_units = []
+            for ui, u in enumerate(zu):
+                ur, uc = divmod(ui, u_cols)
+                ux = round(zcx - bw / 2.0 + lw / 2.0 + uc * (lw + gap_x), 2)
+                uz = round(zcz - bd / 2.0 + ld / 2.0 + ur * (ld + gap_z), 2)
+                u_copy = dict(u)
+                u_copy["center_m"] = [ux, uz]
+                u_copy["size_m"] = [lw, ld, lh]
+                placed_units.append(u_copy)
+            zlabel = f"Khu Biệt thự {zk}" if zk.startswith("BT") else (f"Khu Shophouse {zk}" if zk.startswith("SH") else f"Phân khu {zk}")
+            zones_cfg.append({
+                "key": zk,
+                "label": zlabel,
+                "center_m": [zcx, zcz],
+                "units": placed_units,
+            })
+            max_extent_x = max(max_extent_x, abs(zcx) + bw / 2.0 + 40.0)
+            max_extent_z = max(max_extent_z, abs(zcz) + bd / 2.0 + 40.0)
+
+        cfg["zones"] = zones_cfg
+        cfg["road_boxes_m"] = road_boxes
+        if tree_items:
+            cfg["trees"] = tree_items[:60]
+
+    cfg["bounds_m"] = {
+        "min_x": round(-max_extent_x, 1),
+        "max_x": round(max_extent_x, 1),
+        "min_z": round(-max_extent_z, 1),
+        "max_z": round(max_extent_z, 1),
+    }
     return cfg
 
 

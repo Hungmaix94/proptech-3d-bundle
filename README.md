@@ -5,6 +5,10 @@ Produces one portable 3-file bundle (`behavior.json` 1.1 + `project.glb` + `cont
 
 Bộ công cụ sinh, đóng gói và kiểm định gói 3D bất động sản: một gói 3 tệp dùng chung cho Web và Flutter Native.
 
+## Video Demo / Video giới thiệu
+
+- Full Web, CMS & Low-Rise Township 3D Walkthrough (1440x900, 48kHz Northern Vietnamese narration): https://pub-dd118e9f58254711a5ec2f75e6bf0530.r2.dev/test-videos/proptech3d/bundle-showcase-v14/demo-202612100402-d1c4bbd0.mp4
+
 ## Install / Cài đặt
 
 One command, works with any agent supported by the skills CLI:
@@ -32,13 +36,13 @@ Target engines / Công cụ hiển thị:
 
 Node naming uses `[A-Za-z0-9_-]` separated by `__`: `BLDG__`, `FLOOR__`, `UNIT__`, `ZONE__`, `CONTEXT__`, `DECOR__`.
 Live values (price, availability) always come from your API at runtime, never from the bundle.
-Cross-platform interaction rules (internal amenity & tower click-to-fly, per-floor hover collar, sold-out floor guard, sold-out unit `0.16` overlay + raycast lock, amenity occlusion, `1.2-1.5m` unit hover prism, zero-GC life layer, two-stage progressive loading, and Web/Mobile palette parity) are specified in `references/viewer-interaction-contract.md`.
+Cross-platform interaction rules (internal amenity & tower click-to-fly, per-floor hover collar, sold-out floor guard, sold-out unit `0.16` overlay + raycast lock, amenity occlusion, CAD-contour `0.75m`/`0.95m` unit prisms, zero-GC life layer, two-stage progressive loading, and Web/Mobile palette parity) are specified in `references/viewer-interaction-contract.md`.
 
 ## CLI
 
 | Command | Purpose |
 |---|---|
-| `python3 scripts/fetch_project_inputs.py <slug> --out <intake_dir>` | Pull and sanitize project inputs (set `PROPTECH_API_BASE` to your API). |
+| `PROPTECH_API_BASE="https://<your-prod-api>/public" python3 scripts/fetch_project_inputs.py <slug> --out <intake_dir>` | Pull and sanitize project inputs via read-only `GET` from your Production API (never pull intake from dev/staging). |
 | `python3 scripts/generate_bundle.py <config_or_intake> --out <out_dir>` | Generate the 3-file bundle, reports and zip. |
 | `python3 scripts/generate_bundle.py <config_or_intake> --out <out_dir> --with-preview-media` | Also emit 2D layout and amenity previews for standalone demos. |
 | `python3 scripts/lint_io.py input <config_or_intake> --strict` | Lint the input before generation (coordinates, PII, placeholders, floor geometry). |

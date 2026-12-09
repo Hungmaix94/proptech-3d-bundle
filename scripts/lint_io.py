@@ -44,7 +44,13 @@ PII_KEYS = {"contacts", "email", "phone", "phone_number", "mobile", "zalo", "ful
             "sales_staff", "customer_name", "customer_phone", "buyer", "buyer_name"}
 LIVE_KEYS = set(vb.FORBIDDEN_LIVE_KEYS) | {"listed_price"}
 LEAK_KEYS = PII_KEYS | LIVE_KEYS
-SKIP_SCAN_KEYS = {"osm_context"}
+SKIP_SCAN_KEYS = {"osm_context", "source_base_url"}
+NON_PROD_SOURCE_RE = re.compile(
+    r"(?:^|[/:.-])(?:localhost|127\.0\.0\.1|0\.0\.0\.0|staging|stg|dev)(?:$|[/:.-])"
+    r"|\.(?:railway\.app|local|orb\.local|test|invalid|example\.(?:com|org|net))(?:$|[/:])"
+    r"|://(?:[A-Za-z0-9-]+\.)?example\.(?:com|org|net)(?:$|[/:])",
+    re.I,
+)
 
 # ---------------------------------------------------------------------------------------------
 # Gợi ý sửa cho AI Agent (mọi mã đều phải có)
@@ -56,6 +62,8 @@ HINTS = {
     "INPUT_COORD_INVALID": "lat must be a number in [-90, 90] and lng in [-180, 180]. Re-read the source map or ask the user for the real coordinates.",
     "INPUT_COORD_SWAPPED": "lat and lng look swapped (lat is outside [-90, 90]). Put the latitude in lat and the longitude in lng, then re-lint.",
     "INPUT_COORD_ZERO_ISLAND": "(0, 0) is a placeholder in the ocean, not a project location. Ask the user for the real origin coordinates.",
+    "INPUT_COORD_LOW_PRECISION": "Origin lat/lng are rounded to <= 2 decimal places (> 1 km drift, typical of dev/staging placeholders). Pull exact coordinates (>= 4 decimals) from the Production API or ask the user.",
+    "INPUT_NON_PROD_SOURCE": "Input data was pulled from a non-production or placeholder endpoint (dev/staging/localhost/railway.app/example.com). Always run read-only GET intake against the authoritative Production API, and reserve dev/staging/local strictly for uploading/testing the generated .zip.",
     "INPUT_PLACEHOLDER_HALLUCINATION": "Replace the placeholder text (TODO, TBD, lorem, example.com, <slug>) with real values from the user, or remove the field.",
     "INPUT_PII_OR_LIVE_LEAK": "Delete this key or value from the input. Personal data and live data (price, status, stock) never enter the bundle; the viewer reads them from your API at runtime. Do not rename the key to bypass the lint.",
     "INPUT_FLOOR_GEOMETRY_INVALID": "Give every floor a unique key, height_m > 0 and a base_m that starts at or above the top of the previous floor.",
@@ -300,6 +308,8 @@ def _derive_intake_cfg(d: str) -> tuple[dict, list[str], list[str]]:
     slug = project.get("slug") or manifest.get("slug")
     if slug:
         cfg["slug"] = slug
+    if not _blank(manifest.get("source_base_url")):
+        cfg["source_base_url"] = str(manifest["source_base_url"])
     lat = project.get("latitude") if not _blank(project.get("latitude")) else mo.get("lat")
     lng = project.get("longitude") if not _blank(project.get("longitude")) else mo.get("lng")
     if lat is not None or lng is not None:
@@ -318,9 +328,13 @@ def _derive_intake_cfg(d: str) -> tuple[dict, list[str], list[str]]:
         else:
             issues.append("$.units[%d]: thiếu building+floor+axis hoặc zone, căn sẽ bị bỏ khỏi gói" % i)
     if by_b:
+        def _fl_sort_key(fk: str):
+            m_num = re.fullmatch(r"([A-Za-z]*)(\d+)", fk)
+            return (0, m_num.group(1), int(m_num.group(2))) if m_num else (1, fk, 0)
         cfg["buildings"] = [{"key": bk,
-                             "floors": [{"key": fk, "base_m": round(i * 3.3, 2), "height_m": 3.3} for i, fk in enumerate(sorted({str(u["floor"]) for u in bu}))],
-                             "axes": [{"key": ak} for ak in sorted({str(u["axis"]) for u in bu})]}
+                             "floors": [{"key": fk, "base_m": round(i * 3.3, 2), "height_m": 3.3} for i, fk in enumerate(sorted({str(u["floor"]) for u in bu}, key=_fl_sort_key))],
+                             "axes": [{"key": ak} for ak in sorted({str(u["axis"]) for u in bu}, key=_fl_sort_key)],
+                             "units": bu}
                             for bk, bu in sorted(by_b.items())]
     if by_z:
         cfg["zones"] = [{"key": zk, "units": zu} for zk, zu in sorted(by_z.items())]
@@ -390,7 +404,7 @@ def _check_building_required(b: dict, path: str, rep: LintReport) -> None:
             rep.error("INPUT_MISSING_REQUIRED", "%s.floors[%d] thiếu key" % (path, fi), "%s.floors[%d].key" % (path, fi), ask=_ask("Mã tầng là gì?", "What is the floor key?"))
 
 
-def _check_latlng(lat, lng, path: str, rep: LintReport) -> None:
+def _check_latlng(lat, lng, path: str, rep: LintReport, check_precision: bool = False) -> None:
     la, ln = _num(lat), _num(lng)
     if _blank(lat) or _blank(lng):
         return
@@ -403,12 +417,28 @@ def _check_latlng(lat, lng, path: str, rep: LintReport) -> None:
         rep.error("INPUT_COORD_SWAPPED", "lat=%s nằm ngoài [-90, 90] trong khi lng=%s hợp lệ làm vĩ độ: nghi đảo lat/lng" % (la, ln), path)
     elif abs(la) > 90 or abs(ln) > 180:
         rep.error("INPUT_COORD_INVALID", "toạ độ ngoài miền hợp lệ: lat=%s lng=%s" % (la, ln), path)
+    elif check_precision and abs(round(la, 2) - la) < 1e-7 and abs(round(ln, 2) - ln) < 1e-7:
+        rep.error("INPUT_COORD_LOW_PRECISION",
+                  "toạ độ gốc lat=%s, lng=%s bị làm tròn thô <= 2 chữ số thập phân (sai số > 1 km, thường từ bản nháp dev/staging)" % (la, ln),
+                  path,
+                  ask=_ask("Tọa độ chính xác (>= 4 chữ số thập phân) của dự án trên hệ thống Production là gì?",
+                           "What are the exact Production project coordinates (>= 4 decimal places)?"))
+
+
+def _check_source_origin(cfg: dict, rep: LintReport) -> None:
+    src = cfg.get("source_base_url")
+    if isinstance(src, str) and src.strip() and NON_PROD_SOURCE_RE.search(src.strip()):
+        rep.error("INPUT_NON_PROD_SOURCE",
+                  "nguồn kéo dữ liệu %r là máy chủ thử nghiệm/cục bộ; bước đọc đầu vào (GET) bắt buộc trỏ vào API Production chuẩn" % src.strip(),
+                  "$.source_base_url",
+                  ask=_ask("URL API Production chính thức để kéo dữ liệu gốc (chỉ đọc GET) là gì?",
+                           "What is the authoritative Production public API base URL for read-only intake?"))
 
 
 def _check_coordinates(cfg: dict, rep: LintReport) -> None:
     og = cfg.get("origin_geo")
     if isinstance(og, dict):
-        _check_latlng(og.get("lat"), og.get("lng"), "$.origin_geo", rep)
+        _check_latlng(og.get("lat"), og.get("lng"), "$.origin_geo", rep, check_precision=True)
     for gi, g in enumerate(_dicts((cfg.get("connectivity_groups") or []))):
         for pi, p in enumerate(_dicts(g.get("points"))):
             _check_latlng(p.get("lat"), p.get("lng"), "$.connectivity_groups[%d].points[%d]" % (gi, pi), rep)
@@ -523,11 +553,17 @@ def expected_unit_codes(cfg: dict) -> list[str]:
     codes: list[str] = []
     if typ in ("highrise", "mixed"):
         for b in _dicts(cfg.get("buildings")):
-            for f in _dicts(b.get("floors")):
-                for ax in _dicts(b.get("axes")):
-                    if isinstance(ax.get("floor_keys"), list) and ax["floor_keys"] and f.get("key") not in ax["floor_keys"]:
-                        continue
-                    codes.append(("%s-%s-%s" % (b.get("key"), f.get("key"), ax.get("key"))).upper())
+            b_units = _dicts(b.get("units")) if isinstance(b.get("units"), list) else []
+            if b_units:
+                for u in b_units:
+                    if not _blank(u.get("unit_code")):
+                        codes.append(str(u["unit_code"]).strip().upper())
+            else:
+                for f in _dicts(b.get("floors")):
+                    for ax in _dicts(b.get("axes")):
+                        if isinstance(ax.get("floor_keys"), list) and ax["floor_keys"] and f.get("key") not in ax["floor_keys"]:
+                            continue
+                        codes.append(("%s-%s-%s" % (b.get("key"), f.get("key"), ax.get("key"))).upper())
     if typ in ("lowrise", "mixed"):
         for z in _dicts(cfg.get("zones")):
             for u in _dicts(z.get("units")):
@@ -559,6 +595,7 @@ def lint_input(source) -> LintReport:
         return rep
     cfg = data["cfg"]
     _check_required(cfg, data["issues"], rep)
+    _check_source_origin(cfg, rep)
     _check_coordinates(cfg, rep)
     _check_text_scan(data["scan"], rep)
     for bi, b in enumerate(_dicts(cfg.get("buildings"))):

@@ -74,7 +74,7 @@ class TestSkillCompliance(unittest.TestCase):
     def test_03b_skill_md_declares_lint_io_and_version(self):
         with open(os.path.join(SKILL_DIR, "SKILL.md"), encoding="utf-8") as fh:
             text = fh.read()
-        self.assertIn("version: 1.3.0", text)
+        self.assertIn("version: 1.4.0", text)
         self.assertIn("viewer-interaction-contract.md", text)
         self.assertIn("footprint_xz_m", text)
         self.assertIn("focus_camera", text)
@@ -149,9 +149,9 @@ class TestSkillCompliance(unittest.TestCase):
 
     def test_09_contract_declares_unit_hover_prism(self):
         text = self._read("references/viewer-interaction-contract.md")
-        self.assertIn("## 6. Unit Hover Prism", text)
-        section = text.split("## 6. Unit Hover Prism", 1)[1].split("\n## ", 1)[0]
-        for expected in ("1.2", "1.5", "translucent", "outline", "UNIT__", "runtime"):
+        self.assertIn("## 6. Unit Hover", text)
+        section = text.split("## 6. Unit Hover", 1)[1].split("\n## ", 1)[0]
+        for expected in ("0.75m", "0.95m", "translucent", "footprint_xz_m", "UNIT__", "runtime"):
             self.assertIn(expected, section)
 
     def test_10_contract_declares_life_layer_zero_gc(self):

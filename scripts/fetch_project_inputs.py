@@ -28,7 +28,11 @@ import urllib.parse
 import urllib.request
 
 DEFAULT_API_BASE = os.environ.get("PROPTECH_API_BASE", "https://api.example.com/public")
-DEFAULT_OVERPASS_URL = "https://overpass-api.de/api/interpreter"
+DEFAULT_OVERPASS_URLS = (
+    "https://lz4.overpass-api.de/api/interpreter",
+    "https://overpass.kumi.systems/api/interpreter",
+    "https://overpass-api.de/api/interpreter",
+)
 PII_KEYS = {"contacts", "email", "phone", "phone_number", "employee_id", "full_name", "zalo", "mobile", "sales_staff", "customer_name", "customer_phone"}
 FORBIDDEN_LIVE_KEYS = {"price", "listed_price", "unit_price", "price_vnd", "status", "available_count", "availability", "sold", "inventory"}
 
@@ -71,10 +75,54 @@ def _pick_first_str(row: dict, keys: tuple[str, ...]) -> str:
     return ""
 
 
-def normalize_units(raw_units: list[dict], typology: str = "highrise") -> tuple[list[dict], list[dict]]:
+def _canonical_floor_key(raw_floor: str) -> str:
+    s = raw_floor.strip()
+    if re.fullmatch(r"0+[1-9]\d*", s):
+        return str(int(s))
+    return s
+
+
+def _infer_lowrise_zone(unit_code: str, raw_zone: str) -> str:
+    z = re.sub(r"\s+", "", raw_zone).upper()
+    if z:
+        m_self = re.fullmatch(r"([A-Z]{2,5})-\d{1,4}[A-Z]?", z)
+        if m_self and z == unit_code:
+            return m_self.group(1)
+        return z
+    m_pref = re.match(r"^([A-Z]{2,5}\d{0,3})[-_.]\d{1,4}[A-Z]?$", unit_code)
+    if m_pref:
+        return m_pref.group(1)
+    return ""
+
+
+def _infer_highrise_axis_from_unit_number(unit_code: str, floor: str, sibling_a_prefix: bool = False) -> str:
+    if not floor.isdigit():
+        return ""
+    fl_int = int(floor)
+    for fl_pat in (f"{fl_int:02d}", str(fl_int)):
+        m = re.fullmatch(rf"[A-Z0-9._-]*?{re.escape(fl_pat)}(\d{{2}}[A-Z]?)", unit_code)
+        if m:
+            raw_ax = m.group(1)
+            if sibling_a_prefix:
+                m_digits = re.fullmatch(r"0*([1-9]\d*[A-Z]?)", raw_ax)
+                return f"A{m_digits.group(1)}" if m_digits else f"A{raw_ax}"
+            return raw_ax
+    return ""
+
+
+def normalize_units(
+    raw_units: list[dict],
+    typology: str = "highrise",
+    building_lookup: dict[str, str] | None = None,
+) -> tuple[list[dict], list[dict]]:
     normalized: list[dict] = []
     dropped: list[dict] = []
     seen_codes: set[str] = set()
+    bmap = building_lookup or {}
+    has_a_prefix_axes = any(
+        isinstance(r, dict) and re.fullmatch(r"A\d+[A-Z]?", _pick_first_str(r, ("axis", "unit_axis", "axis_code", "truc")).upper())
+        for r in raw_units
+    )
 
     for idx, raw in enumerate(raw_units):
         if not isinstance(raw, dict):
@@ -99,10 +147,18 @@ def normalize_units(raw_units: list[dict], typology: str = "highrise") -> tuple[
             dropped.append({"index": idx, "reason": "missing_unit_code"})
             continue
 
-        building = _pick_first_str(raw, ("building", "building_code", "tower", "tower_code"))
-        floor = _pick_first_str(raw, ("floor", "floor_key", "floor_code", "floor_name"))
-        axis = _pick_first_str(raw, ("axis", "axis_code", "truc"))
-        zone = _pick_first_str(raw, ("zone", "subdivision", "subdivision_code", "subdivision_slug"))
+        building = _pick_first_str(raw, ("building", "building_code", "tower", "tower_code", "building_name"))
+        if not building and raw.get("building_id") is not None:
+            building = bmap.get(str(raw.get("building_id")), "")
+        elif building and building in bmap:
+            building = bmap[building]
+        floor_raw = _pick_first_str(raw, ("floor", "floor_key", "floor_code", "floor_name"))
+        floor = _canonical_floor_key(floor_raw) if floor_raw else ""
+        axis = _pick_first_str(raw, ("axis", "unit_axis", "axis_code", "truc"))
+        if not axis and typology in ("highrise", "mixed") and erp_code.startswith("BH") and building and floor:
+            axis = _infer_highrise_axis_from_unit_number(unit_code, floor, sibling_a_prefix=has_a_prefix_axes)
+        zone_raw = _pick_first_str(raw, ("zone", "subdivision", "subdivision_code", "subdivision_slug", "subdivision_name", "block"))
+        zone = _infer_lowrise_zone(unit_code, zone_raw) if typology in ("lowrise", "mixed") else zone_raw
 
         if typology == "highrise" and not (building and floor and axis):
             dropped.append({"unit_code": unit_code, "reason": "missing_building_floor_axis"})
@@ -119,10 +175,23 @@ def normalize_units(raw_units: list[dict], typology: str = "highrise") -> tuple[
             continue
         seen_codes.add(unit_code)
 
+        raw_kind = _pick_first_str(raw, ("kind", "product_type", "unitType")).lower()
+        if raw_kind in ("", "other", "land"):
+            if building:
+                kind_val = "apartment"
+            elif unit_code.startswith("SH"):
+                kind_val = "shophouse"
+            elif unit_code.startswith("BT") or unit_code.startswith("VL"):
+                kind_val = "villa"
+            else:
+                kind_val = "townhouse"
+        else:
+            kind_val = raw_kind
+
         entry = {
             "unit_code": unit_code,
             "canonical_key": canonical_unit_key(unit_code),
-            "kind": _pick_first_str(raw, ("kind", "product_type", "unitType")).lower() or ("apartment" if building else "townhouse"),
+            "kind": kind_val,
         }
         if erp_code:
             entry["erp_code"] = erp_code
@@ -148,7 +217,12 @@ def _http_get_json(url: str, timeout: float = 30.0) -> object:
             req = urllib.request.Request(url, headers={"User-Agent": "proptech-3d-bundle/1.0"})
             with urllib.request.urlopen(req, timeout=timeout) as resp:
                 body = json.load(resp)
-            if isinstance(body, dict) and "data" in body and len(body) <= 2:
+            if (
+                isinstance(body, dict)
+                and "data" in body
+                and isinstance(body["data"], (dict, list))
+                and set(body.keys()) <= {"data", "success", "error", "errors", "status", "message", "code", "meta"}
+            ):
                 return body["data"]
             return body
         except Exception:
@@ -248,16 +322,29 @@ def fetch_osm_overpass(lat: float, lng: float, radius_m: float = 1200.0) -> dict
     dlng = radius_m / (111320.0 * max(0.2, math.cos(math.radians(lat))))
     bbox = f"{lat - dlat:.6f},{lng - dlng:.6f},{lat + dlat:.6f},{lng + dlng:.6f}"
     query = (
-        f"[out:json][timeout:25];("
+        f"[out:json][timeout:18];("
         f"way[building]({bbox});way[highway]({bbox});"
-        f"way[natural=water]({bbox});way[leisure=park]({bbox});"
+        f"way[natural=water]({bbox});way[waterway]({bbox});way[leisure=park]({bbox});"
         f");out geom;"
     )
     data = urllib.parse.urlencode({"data": query}).encode("utf-8")
-    req = urllib.request.Request(DEFAULT_OVERPASS_URL, data=data, headers={"User-Agent": "proptech-3d-bundle/1.0"})
-    with urllib.request.urlopen(req, timeout=30) as resp:
-        raw = json.load(resp)
-    return convert_osm_elements(raw.get("elements") or [], lat, lng)
+    orig_getaddrinfo = socket.getaddrinfo
+    socket.getaddrinfo = lambda host, port, family=0, *a, **k: orig_getaddrinfo(host, port, socket.AF_INET, *a, **k)
+    try:
+        last_err: Exception | None = None
+        for endpoint in DEFAULT_OVERPASS_URLS:
+            try:
+                req = urllib.request.Request(endpoint, data=data, headers={"User-Agent": "proptech-3d-bundle/1.4"})
+                with urllib.request.urlopen(req, timeout=15) as resp:
+                    raw = json.load(resp)
+                return convert_osm_elements(raw.get("elements") or [], lat, lng)
+            except Exception as exc:
+                last_err = exc
+        if last_err:
+            raise last_err
+        return {"buildings": [], "roads": [], "water": [], "park": []}
+    finally:
+        socket.getaddrinfo = orig_getaddrinfo
 
 
 def _load_mcp_dir(mcp_dir: str) -> dict:
@@ -304,26 +391,48 @@ def run_intake(
         project = {}
     project.setdefault("slug", slug)
 
+    buildings_raw_list = raw.get("buildings") or project.get("buildings") or []
     inferred_typology = typology
     if not inferred_typology:
         pt = str(project.get("project_type") or "").lower()
-        inferred_typology = "lowrise" if "low" in pt else ("mixed" if "mix" in pt else "highrise")
+        if any(w in pt for w in ("low", "land", "townhouse", "villa", "shophouse")) or ("commercial" in pt and not buildings_raw_list):
+            inferred_typology = "lowrise"
+        elif "mix" in pt:
+            inferred_typology = "mixed"
+        else:
+            inferred_typology = "highrise"
+    building_lookup: dict[str, str] = {}
+    if isinstance(buildings_raw_list, list):
+        for b in buildings_raw_list:
+            if not isinstance(b, dict):
+                continue
+            bcode = _pick_first_str(b, ("code", "slug", "name", "display_name"))
+            if not bcode:
+                continue
+            for alias_k in ("id", "name", "display_name", "slug", "code"):
+                val = b.get(alias_k)
+                if val is not None and str(val).strip():
+                    building_lookup[str(val).strip()] = bcode
 
     raw_units = raw.get("units") or []
     if not raw_units and isinstance(raw.get("map"), dict):
         raw_units = raw["map"].get("units") or []
-    norm_units, dropped_units = normalize_units(raw_units, typology=inferred_typology)
+    norm_units, dropped_units = normalize_units(raw_units, typology=inferred_typology, building_lookup=building_lookup)
 
-    buildings_clean = scrub_sensitive_fields(raw.get("buildings") or [])
-    lat = float(project.get("latitude") or 21.0285)
-    lng = float(project.get("longitude") or 105.8542)
+    buildings_clean = scrub_sensitive_fields(buildings_raw_list)
+    map_clean = scrub_sensitive_fields(raw.get("map") or {})
+    raw_lat = project.get("latitude")
+    raw_lng = project.get("longitude")
+    has_coords = (raw_lat is not None and str(raw_lat).strip() != "" and raw_lng is not None and str(raw_lng).strip() != "")
+    lat = float(raw_lat) if has_coords else None
+    lng = float(raw_lng) if has_coords else None
 
     osm_raw = raw.get("osm_raw") or {}
-    if isinstance(osm_raw, dict) and "elements" in osm_raw:
+    if has_coords and lat is not None and lng is not None and isinstance(osm_raw, dict) and "elements" in osm_raw:
         osm_context = convert_osm_elements(osm_raw["elements"], lat, lng)
     elif isinstance(osm_raw, dict) and any(k in osm_raw for k in ("buildings", "roads", "water", "park")):
         osm_context = osm_raw
-    elif not skip_osm:
+    elif has_coords and lat is not None and lng is not None and not skip_osm:
         try:
             osm_context = fetch_osm_overpass(lat, lng, radius_m=osm_radius_m)
         except Exception:
@@ -335,11 +444,13 @@ def run_intake(
     _atomic_write_json(os.path.join(out_dir, "project.json"), project)
     _atomic_write_json(os.path.join(out_dir, "units.json"), norm_units)
     _atomic_write_json(os.path.join(out_dir, "buildings.json"), {"buildings": buildings_clean, "matrices": scrub_sensitive_fields(raw.get("matrices") or {})})
+    _atomic_write_json(os.path.join(out_dir, "map.json"), map_clean)
     _atomic_write_json(os.path.join(out_dir, "osm_context.json"), osm_context)
 
     manifest = {
         "slug": slug,
         "source_mode": source_mode,
+        "source_base_url": None if mcp_dir else base_url,
         "typology": inferred_typology,
         "fetched_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
         "origin_geo": {"lat": lat, "lng": lng},

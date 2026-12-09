@@ -63,12 +63,12 @@ Both Web and Flutter Native load the exact same `project.glb`, `context.glb`, an
 - **Restore**: The pill and pick target reappear the moment the segment is clear; a hidden amenity MUST NOT swallow pointer events or the click-to-fly path.
 - **Parity**: Web and Flutter apply the same rule to the same `behavior.json`, with no per-platform exceptions.
 
-## 6. Unit Hover Prism (Translucent Raised Block)
+## 6. Unit Hover & Selected Prism (CAD-Contour Translucent Block)
 
-- **Shape**: Hovering an open unit in floor-cut mode raises a translucent prism extruded from the unit footprint (`UNIT__` plate polygon or `axes[].footprint_xz_m`) with a glowing outline on its top rim.
-- **Height**: `1.2-1.5m` for hover (`~1.35m` recommended); a selected unit may rise to at most `1.65m`. Fill reuses the open-unit hue from the parity table at its hover opacity.
+- **Shape**: Hovering or selecting an open unit in floor-cut mode extrudes a translucent 3D prism directly from `axes[].footprint_xz_m` (ear-clipped so concave L-shaped and curved apartment balconies match the CAD walls 1:1; only falls back to `unit.pick_aabb_m` when `footprint_xz_m` is absent), with crisp top, bottom, and vertical corner wireframe ribs on `slabTopY + 0.02m`.
+- **Height & Simultaneous Display**: `0.75m` for hovered open units (`#2FB36B`, `opacity 0.28`, `#6EE7B7` wireframe) and `0.95m` for the selected unit (`#F59E0B`, `opacity 0.34`, `#FDE047` wireframe). Both selected (`0.95m`) and hovered (`0.75m`) prisms render simultaneously on adjacent units while dimming the underlying flat `UNIT__` plate to `opacity 0.04` so CAD room drawings stay crystal-clear underneath.
 - **Runtime only**: The prism is generated at runtime. Never bake it into `project.glb`; `UNIT__` stays flat (`<= 0.15m`, `<= 12` triangles) and remains the only pick source.
-- **Cost**: One reusable mesh plus one outline, rebuilt only when the hovered unit changes, `castShadow = false`, disposed on unmount.
+- **Cost**: Reusable meshes and line segments rebuilt only when the hovered or selected unit changes, `castShadow = false`, disposed on unmount.
 - **Guard**: Sold-out or unlisted units never raise a prism; they keep the muted overlay from section 3.
 
 ## 7. Life Layer (Traffic, Clouds, Foliage, Figures)

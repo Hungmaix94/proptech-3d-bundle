@@ -1,6 +1,6 @@
 ---
 name: proptech-3d-bundle
-version: 1.3.0
+version: 1.4.0
 license: MIT
 description: Use when creating, normalizing, packaging, or validating 3D real-estate bundles (project.glb, context.glb, behavior.json, CMS zip), 3D amenities, floor hover/cut interactions, sky, foliage, and WebGL tiers for PropTech Web and Flutter native. Kích hoạt khi tạo mô hình 3D dự án, tiện ích nội khu, hover/cắt tầng, đóng gói zip CMS hoặc lint đầu vào/đầu ra gói 3D.
 ---
@@ -17,18 +17,19 @@ Sinh, đóng gói và kiểm định gói 3D bất động sản dùng chung cho
 | `project.glb` | Mô hình dự án (hỗ trợ biên dạng tòa cong/đa giác + viền ngoài), texture nhúng sẵn | 150.000 tam giác, 8 MB |
 | `context.glb` | Nhà, đường, nước, công viên xung quanh | 50.000 tam giác, 3 MB |
 
-Quy trình 3 bước bắt buộc (mỗi bước phải thoát mã 0):
+Quy trình bắt buộc (đọc `GET` từ Production API, chỉ tải `.zip` thử nghiệm lên Dev/Staging/Local; mỗi bước thoát mã 0):
 
 ```bash
-python3 scripts/lint_io.py input <config_or_intake> --strict
-python3 scripts/generate_bundle.py <config_or_intake> --out <out_dir>
+PROPTECH_API_BASE="https://<prod-api>/public" python3 scripts/fetch_project_inputs.py <slug> --out <intake_dir>
+python3 scripts/lint_io.py input <intake_dir> --strict
+python3 scripts/generate_bundle.py <intake_dir> --out <out_dir>
 python3 scripts/package_cms_zip.py <out_dir>
-python3 scripts/lint_io.py output <out_dir> --input <config_or_intake> --strict
+python3 scripts/lint_io.py output <out_dir> --input <intake_dir> --strict
 ```
 
-Mỗi phát hiện của `lint_io.py` có `agent_fix_hint`; thiếu dữ liệu thì có `ask_user_prompt`: hỏi lại người dùng, không tự bịa giá trị. Hỗ trợ `--fix` cho metadata tất định.
+Mỗi phát hiện của `lint_io.py` có `agent_fix_hint` (chặn nguồn non-prod `INPUT_NON_PROD_SOURCE` và tọa độ làm tròn `INPUT_COORD_LOW_PRECISION`); thiếu dữ liệu có `ask_user_prompt`: hỏi người dùng, không tự bịa. Hỗ trợ `--fix` cho metadata tất định.
 
-Quy tắc cốt lõi: tên node `[A-Za-z0-9_-]` nối bằng `__`; ẩn `FLOOR__`, `UNIT__` bằng `extras.visible=false`, không ẩn `DECOR__`, `CONTEXT__`; tối đa 50 draw call; mọi trục cao tầng xuất `footprint_xz_m` + `floor_keys` để mặt cắt tầng phủ xám căn hết hàng và khóa tia chạm; mỗi tiện ích nội khu có `focus_camera` + `pick_aabb_m` để bấm trực tiếp bay tới; hover/click tầng hết hàng báo hết hàng, không cắt tầng và ẩn khỏi cột chọn tầng. Viewer v1.3: tiện ích sau tòa bị ẩn hẳn; hover căn nổi khối trong suốt `1.2-1.5m`; life layer `castShadow = false`, zero cấp phát mỗi khung; tải 2 chặng (`project.glb` trước, `context.glb` sau); mỗi action có test.
+Quy tắc cốt lõi: tên node `[A-Za-z0-9_-]` nối bằng `__`; ẩn `FLOOR__`, `UNIT__` bằng `extras.visible=false`, không ẩn `DECOR__`, `CONTEXT__`; tối đa 50 draw call; trục cao tầng xuất `footprint_xz_m` + `floor_keys`; tiện ích có `focus_camera` + `pick_aabb_m`; tầng hết hàng báo hết hàng, không cắt tầng và ẩn khỏi cột chọn. Viewer v1.4: ẩn tiện ích khuất sau tòa; khối nổi căn bám đa giác CAD (`0.75m` hover / `0.95m` chọn); life layer `castShadow = false`, zero cấp phát; tải 2 chặng (`project.glb` trước, `context.glb` sau).
 
 ## Output Contract (A1 Core 3-File Bundle)
 

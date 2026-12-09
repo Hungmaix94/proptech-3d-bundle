@@ -78,6 +78,42 @@ class TestFetchInputsAndNormalization(unittest.TestCase):
             with open(os.path.join(mcp_dir, fn), "w", encoding="utf-8") as fh:
                 json.dump(obj, fh)
         manifest = fpi.run_intake(slug="demo-proj", out_dir=out_dir, mcp_dir=mcp_dir, skip_osm=True)
-        for fn in ("project.json", "units.json", "buildings.json", "osm_context.json", "intake-manifest.json"):
+        for fn in ("project.json", "units.json", "buildings.json", "map.json", "osm_context.json", "intake-manifest.json"):
             self.assertTrue(os.path.isfile(os.path.join(out_dir, fn)), f"Missing {fn}")
         self.assertEqual(manifest["unit_count"], 1)
+
+    def test_06_lowrise_land_subdivision_name_and_code_prefix_zone_inference(self):
+        raw = [
+            {"code": "BH004862", "unit_number": "BT-1", "subdivision_name": "BT-1", "product_type": "land", "land_area": 168.0},
+            {"code": "BH009048", "unit_number": "LK 01-01", "subdivision_name": "", "product_type": "other"},
+            {"code": "BH009112", "unit_number": "SH 02-05", "subdivision_name": "SH 02", "product_type": "shophouse"},
+        ]
+        norm, dropped = fpi.normalize_units(raw, typology="lowrise")
+        self.assertEqual(len(dropped), 0)
+        self.assertEqual([u["zone"] for u in norm], ["BT", "LK01", "SH02"])
+        self.assertEqual([u["kind"] for u in norm], ["villa", "townhouse", "shophouse"])
+
+    def test_07_highrise_building_name_unit_axis_and_zero_padded_floor(self):
+        bmap = {"168": "B", "Beta": "B"}
+        raw = [
+            {"code": "BH006907", "unit_number": "B0301", "building_id": 168, "building_name": "Beta", "floor": 3, "unit_axis": "A1"},
+            {"code": "BH006908", "unit_number": "B0315", "building_id": 168, "building_name": "Beta", "floor": "03", "unit_axis": "A15"},
+        ]
+        norm, dropped = fpi.normalize_units(raw, typology="highrise", building_lookup=bmap)
+        self.assertEqual(len(dropped), 0)
+        self.assertEqual(norm[0]["building"], "B")
+        self.assertEqual(norm[0]["floor"], "3")
+        self.assertEqual(norm[1]["floor"], "3")
+        self.assertEqual(norm[1]["axis"], "A15")
+
+    def test_08_unwrap_three_key_api_envelope(self):
+        from unittest import mock
+
+        sample_resp = json.dumps({"success": True, "data": {"slug": "env-test", "latitude": 21.429572}, "error": None}).encode("utf-8")
+        fake_cm = mock.MagicMock()
+        fake_cm.__enter__.return_value = mock.MagicMock(read=lambda *a: sample_resp)
+        with mock.patch("urllib.request.urlopen", return_value=fake_cm):
+            with mock.patch("json.load", return_value={"success": True, "data": {"slug": "env-test", "latitude": 21.429572}, "error": None}):
+                out = fpi._http_get_json("https://prod-api.corp.vn/public/projects/env-test/")
+        self.assertEqual(out["slug"], "env-test")
+        self.assertEqual(out["latitude"], 21.429572)

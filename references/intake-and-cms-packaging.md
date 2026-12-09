@@ -1,20 +1,22 @@
 # Data Intake, Unit Normalization & CMS Packaging
 
-## 1. Authoritative Data Sources
+## 1. Authoritative Data Sources (Production Read Only, Dev/Staging Write Only)
 
-Collect real inputs before generating any 3D geometry (never invent `origin_geo` from an address or fabricate `unit_code` values):
+Collect real inputs exclusively via read-only `GET` requests against the **authoritative Production API** before generating any 3D geometry (never pull intake data from dev/staging/localhost/preview databases, which often hold rounded coordinates or partial inventory, and never invent `origin_geo` from an address or fabricate `unit_code` values). Conversely, upload (`POST`) generated `<slug>-bundle.zip` archives to **dev/staging/local** environments first for visual QA before any production release:
 
 1. **PropTech Remote MCP (OAuth 2.1 PKCE S256)**: export `project.json`, `units.json`, `buildings.json`, `map.json`, `osm.json` into `<mcp_dir>` and pass `--mcp-dir <mcp_dir>`.
-2. **Sales platform public API** (`https://api.example.com/public`):
+2. **Production sales platform public API** (`PROPTECH_API_BASE="https://<your-prod-api>/public"`):
    - `GET /projects/{slug}/`
    - `GET /projects/{slug}/units/?page=N&page_size=500`
    - `GET /projects/{slug}/buildings/` and `GET /buildings/{id}/floor-axis-matrix/`
    - `GET /projects/{slug}/map/`
 3. **OSM Overpass**: bbox around `origin_geo` (`--osm-radius-m 1200`), automatically filtered so no context building falls inside `parcel_polygon_lnglat`.
 
+`lint_io.py input` enforces `INPUT_NON_PROD_SOURCE` (rejecting dev/staging/localhost/preview intake URLs) and `INPUT_COORD_LOW_PRECISION` (rejecting `origin_geo` rounded to `<= 2` decimal places).
+
 Run:
 ```bash
-python3 scripts/fetch_project_inputs.py <slug> --out <intake_dir>
+PROPTECH_API_BASE="https://<your-prod-api>/public" python3 scripts/fetch_project_inputs.py <slug> --out <intake_dir>
 # or from PropTech Remote MCP export:
 python3 scripts/fetch_project_inputs.py <slug> --mcp-dir <mcp_dir> --out <intake_dir>
 ```

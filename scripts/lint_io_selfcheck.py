@@ -88,6 +88,8 @@ INPUT_CASES = [
     ("toạ độ không phải số", "hi", lambda c: c["origin_geo"].update(lat="abc"), "INPUT_COORD_INVALID", False),
     ("toạ độ đảo lat/lng", "hi", lambda c: c["origin_geo"].update(lat=106.7, lng=10.77), "INPUT_COORD_SWAPPED", False),
     ("toạ độ (0,0)", "hi", lambda c: c["origin_geo"].update(lat=0, lng=0), "INPUT_COORD_ZERO_ISLAND", True),
+    ("toạ độ làm tròn thô <= 2 số lẻ", "hi", lambda c: c["origin_geo"].update(lat=21.41, lng=105.85), "INPUT_COORD_LOW_PRECISION", True),
+    ("nguồn kéo dữ liệu non-prod", "hi", _set(["source_base_url"], "https://demo-staging.up.railway.app/api/public"), "INPUT_NON_PROD_SOURCE", True),
     ("placeholder TODO", "hi", _set(["name"], "TODO fill me"), "INPUT_PLACEHOLDER_HALLUCINATION", False),
     ("placeholder <slug>", "hi", _set(["developer"], "<slug> Corp"), "INPUT_PLACEHOLDER_HALLUCINATION", False),
     ("placeholder example.com", "hi", _set(["name"], "see example.com"), "INPUT_PLACEHOLDER_HALLUCINATION", False),
@@ -188,7 +190,7 @@ def check_good_inputs(r: Runner, tmp: str) -> None:
     for name, cfg in (("highrise", good_highrise_cfg()), ("lowrise", good_lowrise_cfg())):
         rep = lint_io.lint_input(cfg)
         r.check("config %s" % name, rep.ok(True), json.dumps(rep.findings)[:200])
-    d = write_intake(os.path.join(tmp, "intake-ok"), {"slug": "demo-intake", "latitude": 10.77, "longitude": 106.70},
+    d = write_intake(os.path.join(tmp, "intake-ok"), {"slug": "demo-intake", "latitude": 10.7769, "longitude": 106.7009},
                      [{"unit_code": "A-01", "building": "A", "floor": "1", "axis": "01"}, {"unit_code": "A-02", "building": "A", "floor": "1", "axis": "02"}])
     rep = lint_io.lint_input(d)
     r.check("thư mục intake", rep.ok(True), json.dumps(rep.findings)[:200])
