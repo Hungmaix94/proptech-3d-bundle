@@ -19,7 +19,7 @@ Never render an amenity as a single flat grey/green box. Every amenity uses **3 
 - **`kids-playground`**: Multi-zone EPDM rubber pad (`#F2B857`, `#5CA9E6`, `#E97B59`), dual-tower playhouse (`3.8m`) with slide, A-frame swing set, and `2-3` triangular tensile shade sails on angled poles.
 - **`park-plaza`**: Stone promenade (`#DFD8CA`), multi-tone turf islands, floral planter rings, sculptural shade pavilions, benches, central water feature, and `12-16` sparse human figures max.
 - **`resort-pool`**: Travertine coping rim (`#EDE7DB`), turquoise mosaic basin (`#1488A8`), animated water sheet, teak sun deck with loungers + parasols (`InstancedMesh`), and glazed Clubhouse pavilion.
-- **`living-traffic`**: Sedans, SUVs, MPVs, and shuttles in curated real paint palettes batched in `InstancedMesh` layers along `CatmullRomCurve3` street polylines, with night headlight/taillight emissives (`solarHour >= 17.2` or `night`).
+- **`living-traffic`**: Sedans, SUVs, MPVs, and shuttles in curated real paint palettes batched in `InstancedMesh` layers along `CatmullRomCurve3` street polylines, with night headlight/taillight emissives (`solarHour >= 17.2` or `night`). Life layer rule: `castShadow = false`, preallocated buffers, zero per-frame allocation (see contract section 7).
 
 ## 2. Atmospheric Sky, Clouds, Moon & Starfield (`<= 4` Draw Calls)
 
@@ -42,4 +42,4 @@ Ban single-sphere lollipop trees. Plant city/site trees strictly inside mapped p
 - `flowering-tree`: spreading crown (`#E99BB8` pink, `#E8B948` gold, `#B38ED6` lilac).
 - `mountain-conifer`: tiered irregular cones.
 - `ornamental-hedge`: beveled box hedges and shrub clusters.
-- Vary scale (`0.82-1.24x`), Y rotation, and `setColorAt` with deterministic PRNG; apply lightweight `onBeforeCompile` vertex wind sway; dispose every geometry, material, and `CanvasTexture` on unmount.
+- Vary scale (`0.82-1.24x`), Y rotation, and `setColorAt` with deterministic PRNG; apply lightweight `onBeforeCompile` vertex wind sway; dispose every geometry, material, and `CanvasTexture` on unmount. Foliage sets `castShadow = false` and reuses preallocated scratch objects in the wind and color updates (zero per-frame allocation).

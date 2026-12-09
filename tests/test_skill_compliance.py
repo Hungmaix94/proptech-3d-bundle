@@ -74,7 +74,7 @@ class TestSkillCompliance(unittest.TestCase):
     def test_03b_skill_md_declares_lint_io_and_version(self):
         with open(os.path.join(SKILL_DIR, "SKILL.md"), encoding="utf-8") as fh:
             text = fh.read()
-        self.assertIn("version: 1.2.0", text)
+        self.assertIn("version: 1.3.0", text)
         self.assertIn("viewer-interaction-contract.md", text)
         self.assertIn("footprint_xz_m", text)
         self.assertIn("focus_camera", text)
@@ -135,6 +135,83 @@ class TestSkillCompliance(unittest.TestCase):
             zpath = os.path.join(ex_dir, f"{name}-bundle.zip")
             with zipfile.ZipFile(zpath) as zf:
                 self.assertEqual(set(zf.namelist()), {"behavior.json", "project.glb", "context.glb"})
+
+    def _read(self, rel):
+        with open(os.path.join(SKILL_DIR, rel), encoding="utf-8") as fh:
+            return fh.read()
+
+    def test_08_contract_declares_amenity_occlusion(self):
+        text = self._read("references/viewer-interaction-contract.md")
+        self.assertIn("## 5. Amenity Occlusion", text)
+        section = text.split("## 5. Amenity Occlusion", 1)[1].split("\n## ", 1)[0]
+        for expected in ("BLDG__", "position_m", "pick_aabb_m", "hidden", "camera"):
+            self.assertIn(expected, section)
+
+    def test_09_contract_declares_unit_hover_prism(self):
+        text = self._read("references/viewer-interaction-contract.md")
+        self.assertIn("## 6. Unit Hover Prism", text)
+        section = text.split("## 6. Unit Hover Prism", 1)[1].split("\n## ", 1)[0]
+        for expected in ("1.2", "1.5", "translucent", "outline", "UNIT__", "runtime"):
+            self.assertIn(expected, section)
+
+    def test_10_contract_declares_life_layer_zero_gc(self):
+        text = self._read("references/viewer-interaction-contract.md")
+        self.assertIn("## 7. Life Layer", text)
+        section = text.split("## 7. Life Layer", 1)[1].split("\n## ", 1)[0]
+        for expected in ("castShadow = false", "InstancedMesh", "zero", "allocation", "dispose"):
+            self.assertIn(expected, section)
+        recipes = self._read("references/amenity-and-foliage-recipes.md")
+        self.assertGreaterEqual(recipes.count("castShadow = false"), 2)
+
+    def test_11_contract_declares_progressive_loading(self):
+        text = self._read("references/viewer-interaction-contract.md")
+        self.assertIn("## 8. Progressive Loading", text)
+        section = text.split("## 8. Progressive Loading", 1)[1].split("\n## ", 1)[0]
+        for expected in ("behavior.json", "project.glb", "context.glb", "first interactive", "cache", "quality=low"):
+            self.assertIn(expected, section)
+
+    def test_12_checklist_declares_per_action_tests(self):
+        text = self._read("references/validation-checklist.md")
+        self.assertIn("## 3. Per-Action Test Checklist", text)
+        section = text.split("## 3. Per-Action Test Checklist", 1)[1]
+        for expected in (
+            "Tower click",
+            "Floor hover",
+            "Sold-out floor click",
+            "Floor-cut",
+            "Unit hover",
+            "Sold-out unit click",
+            "Amenity pill click",
+            "Amenity occlusion",
+            "Progressive load",
+            "Unmount",
+        ):
+            self.assertIn(expected, section)
+
+    def test_13_no_internal_strings_in_published_skill(self):
+        banned = (
+            "app" + "sale",
+            "app-" + "sale",
+            "vina" + "sat",
+            "the-" + "queen",
+            "_bm" + "ad",
+            ".work" + "trees",
+            "squ" + "ad",
+            "glin" + "teco",
+            "maiviet" + "land",
+            "map3d-" + "ux",
+            ".da" + "rt",
+        )
+        for root, dirs, files in os.walk(SKILL_DIR):
+            dirs[:] = [d for d in dirs if d not in ("__pycache__", ".git")]
+            for fn in sorted(files):
+                if not fn.endswith((".md", ".json", ".py")):
+                    continue
+                full = os.path.join(root, fn)
+                with open(full, encoding="utf-8") as fh:
+                    low = fh.read().lower()
+                for token in banned:
+                    self.assertNotIn(token, low, f"Internal string {token!r} found in {full}")
 
 
 if __name__ == "__main__":

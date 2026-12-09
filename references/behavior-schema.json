@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://proptech-3d.example.org/schemas/proptech-3d-bundle/behavior-1.1.json",
   "title": "PropTech 3D Bundle — behavior.json (schema_version 1.x)",
-  "description": "Hợp đồng hành vi 3D dùng chung cho Web (Three.js/MapLibre) và Mobile (flutter_scene 0.24.6 / Flutter GPU). Chỉ mô tả hình học, camera, nắng, tiện ích, kết nối và bảng mã căn. CẤM mọi dữ liệu sống (giá, trạng thái, số căn còn) — lấy từ API PropTech lúc chạy. Gốc toạ độ (0,0,0) = origin_geo; +X Đông, +Y lên, +Z Nam; đơn vị mét. | 1.1 (MINOR, appsale-map3d-osm-bundle D4): thêm khối tuỳ chọn map_base (nền OpenStreetMap/MapLibre) và meta.kind.",
+  "description": "Hợp đồng hành vi 3D dùng chung cho Web (Three.js/MapLibre) và Mobile (flutter_scene 0.24.6 / Flutter GPU). Chỉ mô tả hình học, camera, nắng, tiện ích, kết nối và bảng mã căn. CẤM mọi dữ liệu sống (giá, trạng thái, số căn còn) — lấy từ API PropTech lúc chạy. Gốc toạ độ (0,0,0) = origin_geo; +X Đông, +Y lên, +Z Nam; đơn vị mét. | 1.1 (MINOR): thêm khối tuỳ chọn map_base (nền OpenStreetMap/MapLibre) và meta.kind.",
   "type": "object",
   "additionalProperties": false,
   "required": [

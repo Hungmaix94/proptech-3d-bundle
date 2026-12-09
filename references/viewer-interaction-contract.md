@@ -54,3 +54,35 @@ Both Web and Flutter Native load the exact same `project.glb`, `context.glb`, an
 | Unmatched / Not Released | `#9AA0A6` | `0.22` |
 | `CONTEXT__buildings` Ghosting | `#DCE3EB` | `0.42` (`depthWrite: false`) |
 | Environment / Sun Balance | Warm sun `#FFF8ED` + sky equirectangular reflection | `environmentIntensity ~0.62` (avoid harsh white studio washout) |
+
+## 5. Amenity Occlusion (Hidden Behind Buildings)
+
+- **Rule**: An amenity floating pill, label, and 3D pick target (`pick_aabb_m`) MUST be hidden entirely, never dimmed, while any `BLDG__*__SHELL` stands between the camera and the amenity anchor (`position_m`).
+- **Test**: Cast one segment from the camera to `position_m` and compare the nearest `BLDG__*__SHELL` hit distance with the anchor distance. Web uses the scene raycaster; Flutter Native uses a CPU ray vs shell AABB test, so no GPU readback is needed.
+- **Cadence**: Re-evaluate only when the camera pose or the amenity list changes (and throttle during orbit), never on idle frames.
+- **Restore**: The pill and pick target reappear the moment the segment is clear; a hidden amenity MUST NOT swallow pointer events or the click-to-fly path.
+- **Parity**: Web and Flutter apply the same rule to the same `behavior.json`, with no per-platform exceptions.
+
+## 6. Unit Hover Prism (Translucent Raised Block)
+
+- **Shape**: Hovering an open unit in floor-cut mode raises a translucent prism extruded from the unit footprint (`UNIT__` plate polygon or `axes[].footprint_xz_m`) with a glowing outline on its top rim.
+- **Height**: `1.2-1.5m` for hover (`~1.35m` recommended); a selected unit may rise to at most `1.65m`. Fill reuses the open-unit hue from the parity table at its hover opacity.
+- **Runtime only**: The prism is generated at runtime. Never bake it into `project.glb`; `UNIT__` stays flat (`<= 0.15m`, `<= 12` triangles) and remains the only pick source.
+- **Cost**: One reusable mesh plus one outline, rebuilt only when the hovered unit changes, `castShadow = false`, disposed on unmount.
+- **Guard**: Sold-out or unlisted units never raise a prism; they keep the muted overlay from section 3.
+
+## 7. Life Layer (Traffic, Clouds, Foliage, Figures)
+
+- **No shadows**: Every life-layer object (`living-traffic`, drifting clouds, foliage, park figures) sets `castShadow = false` and `receiveShadow = false`; only towers and amenity masses may cast.
+- **Instancing**: Batch each species or vehicle class into one `InstancedMesh`; update through `instanceMatrix` and `needsUpdate`, never by adding or removing meshes per frame.
+- **Zero allocation per frame**: Preallocate scratch vectors, matrices, colors, and typed arrays once; the frame loop performs zero allocations (no `new`, no array or closure creation) so the garbage collector never runs mid-animation.
+- **Throttle**: Advance life animation at a fixed low rate, pause on `prefers-reduced-motion`, a hidden tab, or `quality=low`, and keep 0 idle frames.
+- **Teardown**: dispose every geometry, material, texture, and instanced buffer on unmount.
+
+## 8. Progressive Loading (Two Stages + Cache)
+
+- **Stage 1**: Fetch `behavior.json` and `project.glb` first and make the viewer interactive (first interactive frame: camera, towers, labels, picks) without waiting for `context.glb`.
+- **Stage 2**: Load `context.glb` after the first interactive frame (idle time); skip it under `quality=low`. A stage 2 failure is non-fatal: log it, keep the viewer usable, and allow retry.
+- **Cache**: Cache the parsed `behavior.json` per project and bundle version (HTTP validators plus an in-memory or on-disk cache on Flutter) so reopening a project skips the network when the version is unchanged.
+- **Cancellation**: Abort in-flight loads when the user leaves the project or switches projects; a late stage 2 result MUST NOT attach to a disposed scene.
+- **Parity**: Flutter Native follows the same order, with `context.glb` attached after the first frame.

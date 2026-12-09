@@ -32,7 +32,7 @@ Target engines / Công cụ hiển thị:
 
 Node naming uses `[A-Za-z0-9_-]` separated by `__`: `BLDG__`, `FLOOR__`, `UNIT__`, `ZONE__`, `CONTEXT__`, `DECOR__`.
 Live values (price, availability) always come from your API at runtime, never from the bundle.
-Cross-platform interaction rules (internal amenity & tower click-to-fly, per-floor hover collar, sold-out floor guard, sold-out unit `0.16` overlay + raycast lock, and Web/Mobile palette parity) are specified in `references/viewer-interaction-contract.md`.
+Cross-platform interaction rules (internal amenity & tower click-to-fly, per-floor hover collar, sold-out floor guard, sold-out unit `0.16` overlay + raycast lock, amenity occlusion, `1.2-1.5m` unit hover prism, zero-GC life layer, two-stage progressive loading, and Web/Mobile palette parity) are specified in `references/viewer-interaction-contract.md`.
 
 ## CLI
 

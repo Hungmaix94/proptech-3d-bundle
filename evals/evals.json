@@ -94,6 +94,18 @@
         "Runs lint_io.py output <out_dir> --input <config> --strict verifying 0 IO_UNIT_DROPPED and 0 IO_UNIT_HALLUCINATED findings",
         "Uses --fix only for deterministic metadata (sha256, bytes, triangles, pick_aabb_m, camera pitch/bearing)"
       ]
+    },
+    {
+      "id": 10,
+      "slug": "viewer_perf_ux_contract_v1_3",
+      "prompt": "Viewer hiện nhãn tiện ích xuyên qua tòa nhà, hover căn chỉ đổi màu phẳng, xe cộ và cây tạo bóng gây giật, và phải chờ context.glb mới tương tác được. Hãy áp dụng quy chuẩn viewer và liệt kê test cho từng action.",
+      "expectations": [
+        "Hides amenity pill, label and pick target entirely while a BLDG__*__SHELL blocks the camera to position_m segment, and restores them when clear",
+        "Raises a runtime-only translucent prism 1.2-1.5m with a glowing outline on hover of an open unit, keeping UNIT__ flat and never baking the prism into project.glb",
+        "Sets castShadow = false on the whole life layer, uses InstancedMesh with preallocated buffers and zero per-frame allocation",
+        "Loads behavior.json and project.glb first, attaches context.glb after the first interactive frame, skips it under quality=low, and caches behavior.json",
+        "Lists a test per action using the Per-Action Test Checklist in validation-checklist.md"
+      ]
     }
   ]
 }

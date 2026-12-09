@@ -47,3 +47,24 @@ Every finding carries `agent_fix_hint`; missing required data also carries `ask_
 3. Highrise 3-step flow: tower label/body click -> focus camera -> hover floor (sold-out floors show grey-amber warning, block click, hide from floor picker) -> cut floor (`BLDG__*__SHELL` hides, `FLOOR__1..N` keep exterior facade + outline rim + floorplan top, flat `UNIT__` plate aligns 0-parallax with CAD walls, sold-out axes show `0.16` grey overlay and lock raycast on click) -> unit card -> view from unit -> return.
 4. Amenities & Lowrise flow: amenity pill or 3D `pick_aabb_m` click -> fly to `focus_camera` + detail card; lowrise zone focus -> lot click -> grid highlight + unit card.
 5. Controls & live data: compass North (`-Z`), 3D/2D (`pitch 0`), auto-rotate, collapse pin, toggle `CONTEXT__buildings`, live API `/map/` colors (unmatched units grey `Chưa mở bán`), `quality=low` skips `context.glb` and shadows, 0 console/page errors, 0 idle frames.
+
+## 3. Per-Action Test Checklist (Web and Flutter)
+
+Every user action below MUST have its own automated test (unit or scene-level) on each platform before a viewer release. A new action added to the viewer adds a row here in the same change. Tests assert observable state (selection, camera target, visibility, notification), not implementation calls.
+
+| Action | Expected result | Must also assert |
+|---|---|---|
+| Open project | Interactive after `project.glb`; 0 console errors | `context.glb` not required for first interaction |
+| Progressive load | `context.glb` attaches after the first interactive frame; skipped under `quality=low` | Stage 2 failure keeps the viewer usable; late result ignored after unmount |
+| Tower click (pill or `BLDG__*__SHELL`) | Tower selected, camera flies to `focus_camera` | Click on empty sky selects nothing |
+| Floor hover | Collar on the hovered floor with tooltip | Sold-out floor shows muted collar and sold-out badge |
+| Sold-out floor click | Notification shown, no floor-cut | Floor absent from the floor picker |
+| Floor-cut | `BLDG__*__SHELL` hidden, `FLOOR__1..N` visible, flat `UNIT__` plates shown | Cut floor surface absorbs the pointer hit |
+| Unit hover | Translucent prism `1.2-1.5m` with outline on an open unit | Sold-out unit raises no prism; prism removed on pointer leave |
+| Unit click | Unit card opens, selected state applied | Prism and selection cleared on return |
+| Sold-out unit click | Sold-out notification, no card, raycast locked | No jump to a tower behind the slab |
+| Amenity pill click | Camera flies to `focus_camera`, detail card opens | Direct 3D click inside `pick_aabb_m` behaves identically |
+| Amenity occlusion | Pill and pick target hidden while a `BLDG__*__SHELL` blocks the camera segment | Reappear when clear; no click passes through a hidden amenity |
+| Lighting mode switch | Sky, fog, and clear color follow the mode | Life layer keeps `castShadow = false` |
+| Compass, 2D/3D, auto-rotate | North on `-Z`, pitch `0` in 2D, rotation toggles | 0 idle frames when nothing moves |
+| Unmount | All geometries, materials, textures, listeners released | In-flight loads aborted; 0 leaked instanced buffers |

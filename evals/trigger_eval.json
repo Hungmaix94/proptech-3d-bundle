@@ -88,6 +88,14 @@
     {
       "query": "cập nhật tài liệu BRD và Test Spec cho luồng giữ chỗ căn hộ trên Plane",
       "should_trigger": false
+    },
+    {
+      "query": "ẩn nhãn tiện ích khi bị tòa nhà che và nổi khối 3D khi hover căn trong viewer bất động sản",
+      "should_trigger": true
+    },
+    {
+      "query": "tối ưu tải 2 chặng project.glb rồi context.glb và tắt castShadow cho cây xe trong viewer 3D dự án",
+      "should_trigger": true
     }
   ]
 }

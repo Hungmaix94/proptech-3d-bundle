@@ -599,9 +599,6 @@ def analyze_glb(gltf: dict, binary: bytes, size_bytes: int) -> dict:
     }
 
 
-# =============================================================================================
-# 3b. appsale-map3d-osm-bundle (schema 1.1): map_base, ảnh mặt dựng (D7/L3), ảnh nền cắt sạch
-# =============================================================================================
 MAP_BASE_CAMERA_MAX_M = 2000.0
 GROUND_CORNERS_TOLERANCE_M = 0.5
 GROUND_BORDER_PX = 8
@@ -1511,7 +1508,6 @@ def build_fixtures(src_highrise: str, src_lowrise: str, out_dir: str) -> list[di
         fh.write(struct.pack("<II", len(jb), CHUNK_JSON)); fh.write(jb)
     _refresh_assets(d)
 
-    # --- appsale-map3d-osm-bundle (schema 1.1, D4/D7, AC-17): khối map_base + ảnh mặt dựng + ảnh nền cắt sạch --------
     def with_map_base(b, **over):
         o = b["origin_geo"]
         mb = {"style_url": "https://tiles.openfreemap.org/styles/liberty",

@@ -1,6 +1,6 @@
 ---
 name: proptech-3d-bundle
-version: 1.2.0
+version: 1.3.0
 license: MIT
 description: Use when creating, normalizing, packaging, or validating 3D real-estate bundles (project.glb, context.glb, behavior.json, CMS zip), 3D amenities, floor hover/cut interactions, sky, foliage, and WebGL tiers for PropTech Web and Flutter native. Kích hoạt khi tạo mô hình 3D dự án, tiện ích nội khu, hover/cắt tầng, đóng gói zip CMS hoặc lint đầu vào/đầu ra gói 3D.
 ---
@@ -28,7 +28,7 @@ python3 scripts/lint_io.py output <out_dir> --input <config_or_intake> --strict
 
 Mỗi phát hiện của `lint_io.py` có `agent_fix_hint`; thiếu dữ liệu thì có `ask_user_prompt`: hỏi lại người dùng, không tự bịa giá trị. Hỗ trợ `--fix` cho metadata tất định.
 
-Quy tắc cốt lõi: tên node `[A-Za-z0-9_-]` nối bằng `__`; ẩn `FLOOR__`, `UNIT__` bằng `extras.visible=false`, không ẩn `DECOR__`, `CONTEXT__`; tối đa 50 draw call; mọi trục cao tầng xuất `footprint_xz_m` + `floor_keys` để mặt cắt tầng phủ xám căn hết hàng và khóa tia chạm; mỗi tiện ích nội khu có `focus_camera` + `pick_aabb_m` để bấm trực tiếp bay tới; hover/click tầng hết hàng báo hết hàng, không cắt tầng và ẩn khỏi cột chọn tầng.
+Quy tắc cốt lõi: tên node `[A-Za-z0-9_-]` nối bằng `__`; ẩn `FLOOR__`, `UNIT__` bằng `extras.visible=false`, không ẩn `DECOR__`, `CONTEXT__`; tối đa 50 draw call; mọi trục cao tầng xuất `footprint_xz_m` + `floor_keys` để mặt cắt tầng phủ xám căn hết hàng và khóa tia chạm; mỗi tiện ích nội khu có `focus_camera` + `pick_aabb_m` để bấm trực tiếp bay tới; hover/click tầng hết hàng báo hết hàng, không cắt tầng và ẩn khỏi cột chọn tầng. Viewer v1.3: tiện ích sau tòa bị ẩn hẳn; hover căn nổi khối trong suốt `1.2-1.5m`; life layer `castShadow = false`, zero cấp phát mỗi khung; tải 2 chặng (`project.glb` trước, `context.glb` sau); mỗi action có test.
 
 ## Output Contract (A1 Core 3-File Bundle)
 
