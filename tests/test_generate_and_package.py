@@ -293,3 +293,8 @@ class TestGenerateAndPackage(unittest.TestCase):
         self.assertTrue(res["ok"], res["validation_report"])
         rep = lint_io.lint_output(out, input_path=intake, strict=True)
         self.assertTrue(rep.ok(strict=True), rep.findings)
+        ca = vb.analyze_glb(*vb.read_glb(os.path.join(out, "context.glb")))
+        self.assertNotIn("CONTEXT__park", ca["nodes"])
+        self.assertNotIn("CONTEXT__water", ca["nodes"])
+        self.assertIn("CONTEXT__trees", ca["nodes"])
+        self.assertIn("CONTEXT__buildings", ca["nodes"])

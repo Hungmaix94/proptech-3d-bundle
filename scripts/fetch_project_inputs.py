@@ -300,7 +300,7 @@ def convert_osm_elements(elements: list[dict], lat0: float, lng0: float) -> dict
         if isinstance(el, dict) and el.get("type") == "node" and "id" in el and "lat" in el and "lon" in el:
             node_map[int(el["id"])] = (float(el["lat"]), float(el["lon"]))
 
-    buildings, roads, water, parks = [], [], [], []
+    buildings, roads, water, parks, rails, residential_zones = [], [], [], [], [], []
     for el in elements:
         if not isinstance(el, dict):
             continue
@@ -308,41 +308,84 @@ def convert_osm_elements(elements: list[dict], lat0: float, lng0: float) -> dict
         if not tags:
             continue
         geom = el.get("geometry")
+        raw_nodes = el.get("nodes") or []
         if geom:
             pts = [_ll_to_xz(float(g["lat"]), float(g["lon"]), lat0, lng0) for g in geom if "lat" in g and "lon" in g]
-        elif el.get("nodes"):
-            pts = [_ll_to_xz(node_map[int(nid)][0], node_map[int(nid)][1], lat0, lng0) for nid in el["nodes"] if int(nid) in node_map]
+            is_closed = len(pts) >= 4 and math.hypot(pts[0][0] - pts[-1][0], pts[0][1] - pts[-1][1]) < 1.5
+        elif raw_nodes:
+            pts = [_ll_to_xz(node_map[int(nid)][0], node_map[int(nid)][1], lat0, lng0) for nid in raw_nodes if int(nid) in node_map]
+            is_closed = len(raw_nodes) >= 4 and int(raw_nodes[0]) == int(raw_nodes[-1]) and len(pts) >= 4
         else:
             pts = []
+            is_closed = False
         if len(pts) < 2:
             continue
+        xs, zs = [p[0] for p in pts], [p[1] for p in pts]
+        span_x, span_z = max(xs) - min(xs), max(zs) - min(zs)
+
         if tags.get("building"):
             levels = tags.get("building:levels")
             try:
                 h_tokens = str(tags.get("height") or "").split()
-                h = float(h_tokens[0]) if h_tokens else (float(levels) * 3.2 if levels else 12.0)
+                h = float(h_tokens[0]) if h_tokens else (float(levels) * 3.3 if levels else 11.5)
             except ValueError:
-                h = 12.0
-            if len(pts) >= 3:
-                buildings.append({"polygon_m": pts, "height_m": h})
+                h = 11.5
+            poly_pts = pts[:-1] if (is_closed and len(pts) > 3) else pts
+            if len(poly_pts) >= 3 and max(span_x, span_z) <= 450.0:
+                buildings.append({
+                    "polygon_m": poly_pts,
+                    "height_m": round(max(3.5, min(180.0, h)), 2),
+                    "building": str(tags.get("building")),
+                })
         elif tags.get("highway"):
             hw = str(tags.get("highway"))
-            width_m = 13.0 if hw in ("motorway", "trunk") else (10.0 if hw in ("primary", "secondary") else (8.0 if hw in ("tertiary", "residential") else 6.0))
+            width_m = (
+                14.0 if hw in ("motorway", "trunk")
+                else (10.5 if hw in ("primary", "secondary")
+                      else (8.0 if hw in ("tertiary", "residential", "unclassified", "living_street") else 5.5))
+            )
             r_entry: dict = {"points_m": pts, "width_m": width_m, "highway": hw}
             if tags.get("name"):
                 r_entry["name"] = str(tags["name"])
             roads.append(r_entry)
-        elif tags.get("natural") == "water" or tags.get("waterway"):
-            xs, zs = [p[0] for p in pts], [p[1] for p in pts]
-            water.append({"center_m": [(min(xs) + max(xs)) / 2, (min(zs) + max(zs)) / 2], "size_m": [max(8.0, max(xs) - min(xs)), max(8.0, max(zs) - min(zs))]})
-        elif tags.get("leisure") == "park" or tags.get("landuse") in ("grass", "meadow"):
-            xs, zs = [p[0] for p in pts], [p[1] for p in pts]
-            parks.append({"center_m": [(min(xs) + max(xs)) / 2, (min(zs) + max(zs)) / 2], "size_m": [max(8.0, max(xs) - min(xs)), max(8.0, max(zs) - min(zs))]})
-    return {"buildings": buildings, "roads": roads, "water": water, "park": parks}
+        elif tags.get("railway") in ("rail", "light_rail", "subway", "tram"):
+            rails.append({"points_m": pts, "width_m": 4.2, "railway": str(tags.get("railway"))})
+        elif tags.get("natural") == "water" or tags.get("waterway") or tags.get("landuse") in ("reservoir", "basin"):
+            ww = str(tags.get("waterway") or "")
+            if is_closed and ww not in ("river", "canal", "stream", "drain", "ditch"):
+                poly_pts = pts[:-1] if len(pts) > 3 else pts
+                if len(poly_pts) >= 3 and max(span_x, span_z) <= 850.0:
+                    water.append({"polygon_m": poly_pts, "kind": "water_area"})
+            else:
+                w_width = 18.0 if ww == "river" else (8.5 if ww == "canal" else 4.2)
+                water.append({"points_m": pts, "width_m": w_width, "waterway": ww or "stream"})
+        elif (
+            tags.get("leisure") in ("park", "garden", "pitch", "playground", "golf_course")
+            or tags.get("landuse") in ("grass", "meadow", "forest", "village_green", "recreation_ground")
+            or tags.get("natural") in ("wood", "scrub", "grassland")
+        ):
+            if is_closed:
+                poly_pts = pts[:-1] if len(pts) > 3 else pts
+                if len(poly_pts) >= 3 and 6.0 <= max(span_x, span_z) <= 620.0:
+                    kind = str(tags.get("leisure") or tags.get("landuse") or tags.get("natural") or "park")
+                    parks.append({"polygon_m": poly_pts, "kind": kind})
+        elif is_closed and tags.get("landuse") in ("residential", "commercial", "retail"):
+            poly_pts = pts[:-1] if len(pts) > 3 else pts
+            if len(poly_pts) >= 3 and max(span_x, span_z) <= 950.0:
+                rz: dict = {"polygon_m": poly_pts, "landuse": str(tags.get("landuse"))}
+                if tags.get("name"):
+                    rz["name"] = str(tags["name"])
+                residential_zones.append(rz)
+    out = {"buildings": buildings, "roads": roads, "water": water, "park": parks}
+    if rails:
+        out["rails"] = rails
+    if residential_zones:
+        out["residential_zones"] = residential_zones
+    return out
 
 
-def fetch_osm_api_bbox(lat: float, lng: float, radius_m: float = 550.0, endpoint: str = DEFAULT_OSM_API_MAP_URL) -> dict:
-    eff_r = min(max(150.0, float(radius_m)), 750.0)
+def fetch_osm_api_bbox(lat: float, lng: float, radius_m: float = 680.0, endpoint: str = DEFAULT_OSM_API_MAP_URL) -> dict:
+    eff_r = min(max(180.0, float(radius_m)), 780.0)
     dlat = eff_r / 110574.0
     dlng = eff_r / (111320.0 * max(0.2, math.cos(math.radians(lat))))
     bbox = f"{lng - dlng:.6f},{lat - dlat:.6f},{lng + dlng:.6f},{lat + dlat:.6f}"
@@ -397,7 +440,7 @@ def fetch_osm_overpass(lat: float, lng: float, radius_m: float = 1200.0) -> dict
 
 def fetch_osm_context(lat: float, lng: float, radius_m: float = 1200.0) -> dict:
     try:
-        ctx = fetch_osm_api_bbox(lat, lng, radius_m=min(radius_m, 650.0))
+        ctx = fetch_osm_api_bbox(lat, lng, radius_m=min(radius_m, 760.0))
         if ctx.get("roads") or ctx.get("buildings"):
             return ctx
     except Exception:

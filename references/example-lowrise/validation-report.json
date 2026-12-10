@@ -4,26 +4,26 @@
   "warnings": [],
   "measurements": {
     "project": {
-      "bytes": 72756,
-      "triangles": 792,
-      "draw_calls_visible": 5,
+      "bytes": 127472,
+      "triangles": 1524,
+      "draw_calls_visible": 8,
       "nodes": 21,
-      "images": 3,
-      "image_bytes": 1049,
+      "images": 4,
+      "image_bytes": 1911,
       "unit_shells": 14,
       "floor_groups": 0
     },
     "context": {
-      "bytes": 27248,
-      "triangles": 336,
-      "draw_calls_visible": 4,
-      "nodes": 4,
+      "bytes": 124268,
+      "triangles": 1704,
+      "draw_calls_visible": 5,
+      "nodes": 3,
       "images": 0,
       "image_bytes": 0
     },
     "total": {
-      "triangles": 1128,
-      "draw_calls_visible": 9
+      "triangles": 3228,
+      "draw_calls_visible": 13
     }
   }
 }

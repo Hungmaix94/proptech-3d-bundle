@@ -7,7 +7,7 @@ Bộ công cụ sinh, đóng gói và kiểm định gói 3D bất động sản
 
 ## Video Demo / Video giới thiệu
 
-- Full Web, CMS & Low-Rise Township 3D Walkthrough (1440x900, 48kHz Northern Vietnamese narration): https://pub-dd118e9f58254711a5ec2f75e6bf0530.r2.dev/test-videos/proptech3d/bundle-showcase-v15/demo-202612100753-d1c4bbd0.mp4
+- Full Web, CMS & Low-Rise Township 3D Walkthrough (1440x900, 48kHz Northern Vietnamese narration): https://pub-dd118e9f58254711a5ec2f75e6bf0530.r2.dev/test-videos/proptech3d/bundle-showcase-v16/demo-202612100912-d1c4bbd0.mp4
 
 ## Install / Cài đặt
 
@@ -26,8 +26,8 @@ Requirements: Python 3 (standard library only, no pip packages).
 | File | Role | Budget |
 |---|---|---|
 | `behavior.json` | Schema `1.1`: `origin_geo`, camera, typology, `buildings[]` (optional polygon `footprint_xz_m`, `axes[].footprint_xz_m` & `floor_keys` for sold-out floor-cut overlays), `zones[]`, `units[]` with `pick_aabb_m`, sun, `amenities` (`focus_camera`, `pick_aabb_m`), `connectivity`, quality tiers, `map_base`. No live data (no price, no status). | JSON Schema in `references/behavior-schema.json` |
-| `project.glb` | Plain glTF 2.0, embedded textures, custom polygon or box tower shells with exterior outline rims, hidden `FLOOR__*` and `UNIT__*` pick nodes, 3-layer `DECOR__amenities`. | <= 150,000 triangles, <= 8 MB |
-| `context.glb` | Plain glTF 2.0 surroundings: buildings, roads, water, parks. | <= 50,000 triangles, <= 3 MB |
+| `project.glb` | Plain glTF 2.0, embedded `512x512` 4-quadrant architectural UV atlas + facade/ground textures, typology-detailed Mansard shophouses, pitched-roof townhouses, L-wing hipped-roof villas, high-rise podiums & crowns, granite sidewalks, entrance gate, 3-material `DECOR__amenities`, and hidden `FLOOR__*` / `UNIT__*` pick nodes. | <= 150,000 triangles, <= 8 MB |
+| `context.glb` | Plain glTF 2.0 surroundings: true-polygon OSM buildings + roofs, roads, segmented waterway ribbons, true parks, street-side neighbor infill houses, and `CONTEXT__trees` (zero synthetic fallback slabs). | <= 50,000 triangles, <= 3 MB |
 
 Target engines / Công cụ hiển thị:
 
@@ -42,11 +42,11 @@ Cross-platform interaction rules (internal amenity & tower click-to-fly, per-flo
 
 | Command | Purpose |
 |---|---|
-| `PROPTECH_API_BASE="https://<your-prod-api>/public" python3 scripts/fetch_project_inputs.py <slug> --out <intake_dir>` | Pull and sanitize project inputs via read-only `GET` from your Production API plus real OpenStreetMap v0.6 road/building context. |
-| `python3 scripts/generate_bundle.py <config_or_intake> --out <out_dir>` | Generate the 3-file bundle, reports and zip (supports polygonal `parcel_polygon_m`, rotated street strips, `site_plan.json`, and automatic setback from trunk highways). |
+| `PROPTECH_API_BASE="https://<your-prod-api>/public" python3 scripts/fetch_project_inputs.py <slug> --out <intake_dir>` | Pull and sanitize project inputs via read-only `GET` from your Production API plus true-polygon OpenStreetMap v0.6 buildings, parks, water, waterway ribbons, and road context. |
+| `python3 scripts/generate_bundle.py <config_or_intake> --out <out_dir>` | Generate the 3-file bundle, reports and zip (detailed architectural roofs/facades via UV atlas, street-side neighbor & tree infill, polygonal `parcel_polygon_m`, rotated street strips, and highway setback). |
 | `python3 scripts/generate_bundle.py <config_or_intake> --out <out_dir> --with-preview-media` | Also emit 2D layout and amenity previews for standalone demos. |
 | `python3 scripts/lint_io.py input <config_or_intake> --strict` | Lint the input before generation (`INPUT_NON_PROD_SOURCE`, `INPUT_COORD_LOW_PRECISION`, PII, placeholders, floor geometry). |
-| `python3 scripts/lint_io.py output <out_dir_or_zip> --input <config_or_intake> --strict [--fix]` | Lint the output, check input-to-output preservation, and block highway-straddling parcels (`OUTPUT_PARCEL_CROSSES_TRUNK_ROAD`). |
+| `python3 scripts/lint_io.py output <out_dir_or_zip> --input <config_or_intake> --strict [--fix]` | Lint the output, check input-to-output preservation, exact 2D mesh-triangle unit overlap, highway-straddling parcels (`OUTPUT_PARCEL_CROSSES_TRUNK_ROAD`), and synthetic context slabs (`OUTPUT_CONTEXT_SYNTHETIC_SLAB`). |
 | `python3 scripts/lint_io.py --selfcheck` | Run the I/O linter against its own good and bad fixtures. |
 | `python3 scripts/package_cms_zip.py <out_dir>` | Re-package the flat `<slug>-bundle.zip`. |
 | `python3 scripts/validate_bundle.py <out_dir> --strict --json` | Validate a bundle directory (0 errors, 0 warnings). |

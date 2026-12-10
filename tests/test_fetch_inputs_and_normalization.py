@@ -128,4 +128,22 @@ class TestFetchInputsAndNormalization(unittest.TestCase):
         self.assertEqual(len(ctx["roads"]), 1)
         self.assertEqual(ctx["roads"][0]["highway"], "trunk")
         self.assertEqual(ctx["roads"][0]["name"], "National Highway 3")
-        self.assertEqual(ctx["roads"][0]["width_m"], 13.0)
+        self.assertEqual(ctx["roads"][0]["width_m"], 14.0)
+
+    def test_10_convert_osm_waterway_ribbon_vs_closed_park_polygon(self):
+        elements = [
+            {"type": "node", "id": 1, "lat": 21.4300, "lon": 105.8620},
+            {"type": "node", "id": 2, "lat": 21.4280, "lon": 105.8625},
+            {"type": "way", "id": 11, "nodes": [1, 2], "tags": {"waterway": "drain"}},
+            {"type": "node", "id": 3, "lat": 21.4310, "lon": 105.8650},
+            {"type": "node", "id": 4, "lat": 21.4310, "lon": 105.8655},
+            {"type": "node", "id": 5, "lat": 21.4306, "lon": 105.8655},
+            {"type": "node", "id": 6, "lat": 21.4306, "lon": 105.8650},
+            {"type": "way", "id": 12, "nodes": [3, 4, 5, 6, 3], "tags": {"leisure": "park"}},
+        ]
+        ctx = fpi.convert_osm_elements(elements, 21.4295, 105.8661)
+        self.assertEqual(len(ctx["water"]), 1)
+        self.assertIn("points_m", ctx["water"][0])
+        self.assertNotIn("size_m", ctx["water"][0])
+        self.assertEqual(len(ctx["park"]), 1)
+        self.assertEqual(len(ctx["park"][0]["polygon_m"]), 4)

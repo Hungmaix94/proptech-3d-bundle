@@ -24,7 +24,7 @@ Node names MUST match `^[A-Za-z0-9_-]+$` (`__` separator; `GLTFLoader` strips `:
 | `UNIT__<code>` | `UNIT__HH3A-0501` | Pick shell `<= 12` tris (`extras.visible=false`) | No | 0 at overview |
 | `ZONE__<zone>` | `ZONE__LK1` | Lowrise zone group | - | 0 |
 | `ZONE__<zone>__MASS` | `ZONE__LK1__MASS` | Merged lowrise houses + roofs | Yes | 1 |
-| `CONTEXT__<layer>` | `CONTEXT__buildings`, `CONTEXT__roads`, `CONTEXT__water`, `CONTEXT__park` | Context layers in `context.glb` | Yes | 1 each |
+| `CONTEXT__<layer>` | `CONTEXT__buildings`, `CONTEXT__roads`, `CONTEXT__trees`, optional `CONTEXT__water`, `CONTEXT__park`, `CONTEXT__rails` | Real OSM polygon/ribbon context layers in `context.glb` (no synthetic fallback slabs) | Yes | 1-2 each |
 | `DECOR__<name>` | `DECOR__ground`, `DECOR__amenities`, `DECOR__trees` | Static site ground, amenities, merged foliage | Yes | merged |
 
 ### Highrise Floor-Cut & Zero-Parallax Rule

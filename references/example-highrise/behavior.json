@@ -13,15 +13,15 @@
   "assets": {
     "project": {
       "path": "project.glb",
-      "sha256": "ee59031634556efa3ebab4b9f42339f730d4506cbc88cf28062972c340c2b80a",
-      "bytes": 223008,
-      "triangles": 2304
+      "sha256": "5e7fc452e643845e4e934333cbedf6e607a0e7561495d376209d046ea2f2b48b",
+      "bytes": 241656,
+      "triangles": 2520
     },
     "context": {
       "path": "context.glb",
-      "sha256": "64c02fc9adf7ed7295f82f67487a6e7aa49edaf846129f6b86d9c615d89f39a1",
-      "bytes": 27296,
-      "triangles": 336
+      "sha256": "09cfbcb6f41ece3eb775fe52e5ed8ad2755a2c8effeb98db4ac6f37c7fba982e",
+      "bytes": 124320,
+      "triangles": 1704
     },
     "ground": {
       "map": null,

@@ -88,49 +88,123 @@ def _png_chunk(tag: bytes, body: bytes) -> bytes:
 
 
 def make_clean_png(width: int, height: int, pattern: str = "ground") -> bytes:
-    """Sinh PNG 8-bit RGB sạch viền (< 2% điểm trắng ở viền 8px) bằng stdlib."""
+    """Sinh PNG 8-bit RGB sắc nét, sạch viền (< 2% điểm trắng ở viền 8px) bằng stdlib."""
     raw = bytearray()
-    for y in range(height):
-        raw.append(0)
-        for x in range(width):
-            if pattern == "facade":
-                wx = (x % 16) in range(3, 13)
-                wy = (y % 16) in range(3, 12)
-                if y < 6 or y >= height - 6:
-                    rgb = (210, 205, 195)
-                elif wx and wy:
-                    rgb = (78, 118, 152)
-                elif (y % 16) in (0, 1):
-                    rgb = (224, 218, 206)
+    if pattern == "arch_atlas":
+        hw, hh = max(1, width // 2), max(1, height // 2)
+        for y in range(height):
+            raw.append(0)
+            in_top = y < hh
+            ly = y if in_top else (y - hh)
+            fy = ly / float(max(1, hh))
+            edge_y = y < 8 or y >= height - 8 or abs(y - hh) < 3
+            for x in range(width):
+                in_left = x < hw
+                lx = x if in_left else (x - hw)
+                fx = lx / float(max(1, hw))
+                if edge_y or x < 8 or x >= width - 8 or abs(x - hw) < 3:
+                    raw.extend((92, 96, 102))
+                elif in_top and in_left:
+                    if fy > 0.72:
+                        if fy < 0.76:
+                            rgb = (128, 46, 44)
+                        elif (lx % max(8, hw // 3)) < 5 or fy > 0.96:
+                            rgb = (46, 50, 58)
+                        else:
+                            rgb = (182, 152, 104) if (lx % 17 < 11) else (76, 94, 112)
+                    else:
+                        fl_pos = (fy / 0.72 * 3.0) % 1.0
+                        bay_pos = (fx * 3.0) % 1.0
+                        if fl_pos < 0.11:
+                            rgb = (192, 182, 164)
+                        elif 0.76 <= fl_pos <= 0.88 and 0.14 <= bay_pos <= 0.86:
+                            rgb = (54, 58, 66) if (lx % 4 < 2) else (164, 158, 146)
+                        elif 0.18 <= fl_pos < 0.86 and 0.18 <= bay_pos <= 0.82:
+                            if abs(bay_pos - 0.5) < 0.035 or abs(fl_pos - 0.50) < 0.03:
+                                rgb = (208, 200, 186)
+                            else:
+                                rgb = (58, 90, 122) if fl_pos < 0.52 else (72, 106, 138)
+                        else:
+                            rgb = (224, 214, 196)
+                    raw.extend(rgb)
+                elif in_top and not in_left:
+                    if fy > 0.78:
+                        rgb = (156, 150, 142) if ((lx + ly) % 14 != 0) else (132, 126, 118)
+                    else:
+                        fl_pos = (fy / 0.78 * 3.0) % 1.0
+                        bay_pos = (fx * 2.0) % 1.0
+                        if fl_pos < 0.09:
+                            rgb = (198, 192, 182)
+                        elif 0.16 <= fl_pos <= 0.84 and 0.10 <= bay_pos <= 0.64:
+                            rgb = (168, 192, 206) if fl_pos > 0.70 else (66, 104, 136)
+                        elif 0.16 <= fl_pos <= 0.84 and 0.68 <= bay_pos <= 0.90:
+                            rgb = (138, 94, 62) if (lx % 5 != 0) else (104, 68, 44)
+                        else:
+                            rgb = (228, 222, 212)
+                    raw.extend(rgb)
+                elif not in_top and in_left:
+                    course = (ly % 10 == 0) or ((lx + (ly // 10) * 7) % 14 == 0)
+                    if fy < 0.5:
+                        rgb = (44, 50, 60) if course else (64, 72, 86)
+                    else:
+                        rgb = (122, 58, 40) if course else (162, 82, 58)
+                    raw.extend(rgb)
                 else:
-                    rgb = (196, 188, 174)
-            elif pattern == "layout":
-                border = x < 6 or x >= width - 6 or y < 6 or y >= height - 6
-                grid = (x % 24 == 0) or (y % 24 == 0)
-                if border:
-                    rgb = (74, 88, 102)
-                elif grid:
-                    rgb = (176, 188, 198)
+                    if fy < 0.5:
+                        rgb = (218, 210, 194) if (ly % 16 != 0) else (194, 184, 168)
+                    else:
+                        rgb = (148, 104, 68) if (ly % 7 != 0) else (118, 80, 50)
+                    raw.extend(rgb)
+    elif pattern == "facade":
+        bay_w = max(16, width // 4)
+        fl_h = max(16, height // 8)
+        for y in range(height):
+            raw.append(0)
+            edge_y = y < 8 or y >= height - 8
+            fl_idx = y // fl_h
+            ry = (y % fl_h) / float(fl_h)
+            for x in range(width):
+                if edge_y or x < 8 or x >= width - 8:
+                    raw.extend((178, 172, 162))
+                    continue
+                rx = (x % bay_w) / float(bay_w)
+                if ry < 0.10:
+                    rgb = (168, 132, 92) if (fl_idx % 3 == 0) else (212, 206, 194)
+                elif ry > 0.88:
+                    rgb = (146, 142, 134)
+                elif rx < 0.08 or rx > 0.92 or abs(rx - 0.5) < 0.03:
+                    rgb = (218, 212, 200)
                 else:
-                    rgb = (216, 222, 226)
-            elif pattern == "amenity":
-                border = x < 6 or x >= width - 6 or y < 6 or y >= height - 6
-                if border:
-                    rgb = (68, 116, 94)
-                elif (x + y) % 18 < 9:
-                    rgb = (104, 168, 146)
+                    warm = ((fl_idx * 7 + (x // bay_w) * 3) % 5 == 0) and ry > 0.35
+                    rgb = (146, 152, 144) if warm else ((66, 110, 148) if ry < 0.5 else (82, 128, 166))
+                raw.extend(rgb)
+    elif pattern == "ground":
+        for y in range(height):
+            raw.append(0)
+            border_y = y < 10 or y >= height - 10
+            path_y = (y % max(24, height // 6)) < 3
+            for x in range(width):
+                if border_y or x < 10 or x >= width - 10:
+                    rgb = (86, 116, 74)
+                elif path_y or (x % max(24, width // 6)) < 3:
+                    rgb = (148, 152, 144)
+                elif ((x // 12 + y // 12) % 2) == 0:
+                    rgb = (112, 146, 94)
                 else:
-                    rgb = (86, 148, 128)
-            else:  # ground
-                border = x < 10 or x >= width - 10 or y < 10 or y >= height - 10
-                road = abs(x - width // 2) < 6 or abs(y - height // 2) < 6
-                if border:
-                    rgb = (96, 122, 86)
-                elif road:
-                    rgb = (130, 134, 138)
+                    rgb = (122, 156, 102)
+                raw.extend(rgb)
+    else:
+        for y in range(height):
+            raw.append(0)
+            for x in range(width):
+                if pattern == "layout":
+                    border = x < 6 or x >= width - 6 or y < 6 or y >= height - 6
+                    grid = (x % 24 == 0) or (y % 24 == 0)
+                    rgb = (74, 88, 102) if border else ((176, 188, 198) if grid else (216, 222, 226))
                 else:
-                    rgb = (118, 146, 102)
-            raw.extend(rgb)
+                    border = x < 6 or x >= width - 6 or y < 6 or y >= height - 6
+                    rgb = (68, 116, 94) if border else ((104, 168, 146) if (x + y) % 18 < 9 else (86, 148, 128))
+                raw.extend(rgb)
     return (
         b"\x89PNG\r\n\x1a\n"
         + _png_chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
@@ -505,6 +579,103 @@ class RichGlbBuilder(vb.GlbBuilder):
             idx.extend(i + off for i in ci)
         return pos, nrm, uvs, idx
 
+    def boxes_uv_rect_to_mesh_data(
+        self,
+        boxes: list[tuple],
+        uv_rect: tuple[float, float, float, float],
+        top_uv_rect: tuple[float, float, float, float] | None = None,
+    ) -> tuple[list, list, list, list]:
+        u0, v0, u1, v1 = uv_rect
+        tu0, tv0, tu1, tv1 = top_uv_rect or uv_rect
+        positions, normals, uvs, indices = [], [], [], []
+        face_defs = [
+            ((0, 0, 1), [(0, 0, 1), (1, 0, 1), (1, 1, 1), (0, 1, 1)]),
+            ((0, 0, -1), [(1, 0, 0), (0, 0, 0), (0, 1, 0), (1, 1, 0)]),
+            ((1, 0, 0), [(1, 0, 1), (1, 0, 0), (1, 1, 0), (1, 1, 1)]),
+            ((-1, 0, 0), [(0, 0, 0), (0, 0, 1), (0, 1, 1), (0, 1, 0)]),
+            ((0, 1, 0), [(0, 1, 1), (1, 1, 1), (1, 1, 0), (0, 1, 0)]),
+            ((0, -1, 0), [(0, 0, 0), (1, 0, 0), (1, 0, 1), (0, 0, 1)]),
+        ]
+        for box in boxes:
+            cx, cy, cz, sx, sy, sz = float(box[0]), float(box[1]), float(box[2]), float(box[3]), float(box[4]), float(box[5])
+            yaw_deg = float(box[6]) if len(box) >= 7 else 0.0
+            has_rot = abs(yaw_deg) > 1e-6
+            c = math.cos(math.radians(yaw_deg)) if has_rot else 1.0
+            s = math.sin(math.radians(yaw_deg)) if has_rot else 0.0
+            hx, hy, hz = sx / 2.0, sy / 2.0, sz / 2.0
+            for nrm, corners in face_defs:
+                base = len(positions)
+                rnrm = (nrm[0] * c - nrm[2] * s, float(nrm[1]), nrm[0] * s + nrm[2] * c) if has_rot else nrm
+                for ix, iy, iz in corners:
+                    lx = hx if ix else -hx
+                    ly = hy if iy else -hy
+                    lz = hz if iz else -hz
+                    px = (cx + lx * c - lz * s) if has_rot else (cx + lx)
+                    pz = (cz + lx * s + lz * c) if has_rot else (cz + lz)
+                    py = cy + ly
+                    positions.append((px, py, pz))
+                    normals.append(rnrm)
+                    if nrm[1] != 0:
+                        uvs.append((tu0 + ix * (tu1 - tu0), tv0 + iz * (tv1 - tv0)))
+                    elif nrm[0] != 0:
+                        uvs.append((u0 + iz * (u1 - u0), v1 - iy * (v1 - v0)))
+                    else:
+                        uvs.append((u0 + ix * (u1 - u0), v1 - iy * (v1 - v0)))
+                indices.extend([base, base + 1, base + 2, base, base + 2, base + 3])
+        return positions, normals, uvs, indices
+
+    def pitched_roof_to_mesh_data(
+        self,
+        cx: float,
+        y_eave: float,
+        cz: float,
+        sx: float,
+        roof_h: float,
+        sz: float,
+        yaw_deg: float = 0.0,
+        ridge_x_ratio: float = 0.85,
+        ridge_z_ratio: float = 0.10,
+        uv_rect: tuple[float, float, float, float] = (0.03, 0.53, 0.47, 0.73),
+        cap_uv_rect: tuple[float, float, float, float] | None = None,
+    ) -> tuple[list, list, list, list]:
+        u0, v0, u1, v1 = uv_rect
+        cu0, cv0, cu1, cv1 = cap_uv_rect or uv_rect
+        c = math.cos(math.radians(yaw_deg)) if abs(yaw_deg) > 1e-6 else 1.0
+        s = math.sin(math.radians(yaw_deg)) if abs(yaw_deg) > 1e-6 else 0.0
+        hx0, hz0 = sx / 2.0, sz / 2.0
+        hx1, hz1 = max(0.08, hx0 * ridge_x_ratio), max(0.08, hz0 * ridge_z_ratio)
+        y1 = y_eave + roof_h
+
+        def wp(lx: float, ly: float, lz: float) -> tuple[float, float, float]:
+            return (cx + lx * c - lz * s, ly, cz + lx * s + lz * c)
+
+        b0, b1, b2, b3 = wp(-hx0, y_eave, hz0), wp(hx0, y_eave, hz0), wp(hx0, y_eave, -hz0), wp(-hx0, y_eave, -hz0)
+        t0, t1, t2, t3 = wp(-hx1, y1, hz1), wp(hx1, y1, hz1), wp(hx1, y1, -hz1), wp(-hx1, y1, -hz1)
+
+        positions, normals, uvs, indices = [], [], [], []
+        quads = [
+            (b0, b1, t1, t0, (u0, v1), (u1, v1), (u1, v0), (u0, v0)),
+            (b1, b2, t2, t1, (u0, v1), (u1, v1), (u1, v0), (u0, v0)),
+            (b2, b3, t3, t2, (u0, v1), (u1, v1), (u1, v0), (u0, v0)),
+            (b3, b0, t0, t3, (u0, v1), (u1, v1), (u1, v0), (u0, v0)),
+            (t0, t1, t2, t3, (cu0, cv1), (cu1, cv1), (cu1, cv0), (cu0, cv0)),
+            (b3, b2, b1, b0, (cu0, cv0), (cu1, cv0), (cu1, cv1), (cu0, cv1)),
+        ]
+        for p0, p1, p2, p3, q0, q1, q2, q3 in quads:
+            ux, uy, uz = p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]
+            vx, vy, vz = p3[0] - p0[0], p3[1] - p0[1], p3[2] - p0[2]
+            nx = uy * vz - uz * vy
+            ny = uz * vx - ux * vz
+            nz = ux * vy - uy * vx
+            nl = math.hypot(nx, math.hypot(ny, nz)) or 1.0
+            nrm = (nx / nl, ny / nl, nz / nl)
+            base = len(positions)
+            positions.extend([p0, p1, p2, p3])
+            normals.extend([nrm] * 4)
+            uvs.extend([q0, q1, q2, q3])
+            indices.extend([base, base + 1, base + 2, base, base + 2, base + 3])
+        return positions, normals, uvs, indices
+
     def node_raw_multi_prim(
         self,
         name: str,
@@ -592,52 +763,153 @@ class RichGlbBuilder(vb.GlbBuilder):
         return idx
 
 
-def _build_amenity_boxes_for_item(a: dict) -> list[tuple]:
-    raw_boxes: list[tuple[float, float, float, float, float, float]] = []
+UV_SHOP_WALL = (0.03, 0.03, 0.47, 0.47)
+UV_TOWN_WALL = (0.53, 0.03, 0.97, 0.47)
+UV_SLATE_ROOF = (0.03, 0.53, 0.47, 0.73)
+UV_TERRA_ROOF = (0.03, 0.77, 0.47, 0.97)
+UV_STONE_TRIM = (0.53, 0.53, 0.97, 0.73)
+UV_TEAK_WOOD = (0.53, 0.77, 0.97, 0.97)
+
+
+def _build_detailed_house_mesh(
+    gb: RichGlbBuilder,
+    hx: float,
+    hz: float,
+    lw: float,
+    ld: float,
+    lh: float,
+    yaw_deg: float,
+    kind: str,
+) -> list[tuple[list, list, list, list]]:
+    chunks: list[tuple[list, list, list, list]] = []
+    k = (kind or "townhouse").lower()
+    if k == "shophouse":
+        bw = max(2.2, lw - 0.28)
+        bd = max(4.0, ld - 1.5)
+        chunks.append(gb.boxes_uv_rect_to_mesh_data([(hx, lh / 2.0, hz, bw, lh, bd, yaw_deg)], UV_SHOP_WALL, top_uv_rect=UV_STONE_TRIM))
+        trim_boxes = [
+            (hx, 0.16, hz, bw + 0.22, 0.32, bd + 0.5, yaw_deg),
+            (hx, min(3.8, lh * 0.28), hz, bw + 0.18, 0.32, bd + 0.95, yaw_deg),
+            (hx, lh * 0.54, hz, bw * 0.76, 0.24, bd + 1.05, yaw_deg),
+            (hx, lh * 0.78, hz, bw * 0.76, 0.24, bd + 1.05, yaw_deg),
+            (hx, lh - 0.14, hz, bw + 0.26, 0.30, bd + 0.38, yaw_deg),
+        ]
+        chunks.append(gb.boxes_uv_rect_to_mesh_data(trim_boxes, UV_STONE_TRIM))
+        chunks.append(gb.pitched_roof_to_mesh_data(
+            hx, lh, hz, bw + 0.34, 2.05, bd + 0.36, yaw_deg=yaw_deg,
+            ridge_x_ratio=0.88, ridge_z_ratio=0.66, uv_rect=UV_SLATE_ROOF, cap_uv_rect=UV_STONE_TRIM,
+        ))
+    elif k == "villa":
+        bw = max(3.6, lw - 1.1)
+        bd = max(5.0, ld - 2.0)
+        off_main_x, off_main_z = _rot_xz(-bw * 0.12, -bd * 0.05, yaw_deg)
+        off_wing_x, off_wing_z = _rot_xz(bw * 0.22, bd * 0.18, yaw_deg)
+        chunks.append(gb.boxes_uv_rect_to_mesh_data([(hx, 0.18, hz, lw - 0.35, 0.36, ld - 0.45, yaw_deg)], UV_STONE_TRIM))
+        chunks.append(gb.boxes_uv_rect_to_mesh_data([
+            (hx + off_main_x, lh / 2.0, hz + off_main_z, bw * 0.74, lh, bd * 0.88, yaw_deg),
+            (hx + off_wing_x, lh * 0.39, hz + off_wing_z, bw * 0.54, lh * 0.78, bd * 0.58, yaw_deg),
+        ], UV_TOWN_WALL, top_uv_rect=UV_STONE_TRIM))
+        chunks.append(gb.boxes_uv_rect_to_mesh_data([
+            (hx, lh * 0.48, hz, bw * 0.88, 0.26, bd * 0.96, yaw_deg),
+        ], UV_STONE_TRIM))
+        chunks.append(gb.boxes_uv_rect_to_mesh_data([
+            (hx + off_wing_x, lh * 0.78 + 0.14, hz + off_wing_z, bw * 0.50, 0.22, bd * 0.54, yaw_deg),
+        ], UV_TEAK_WOOD))
+        chunks.append(gb.pitched_roof_to_mesh_data(
+            hx + off_main_x, lh, hz + off_main_z, bw * 0.74 + 0.75, 2.25, bd * 0.88 + 0.75,
+            yaw_deg=yaw_deg, ridge_x_ratio=0.42, ridge_z_ratio=0.08, uv_rect=UV_SLATE_ROOF, cap_uv_rect=UV_STONE_TRIM,
+        ))
+    else:  # townhouse
+        bw = max(2.2, lw - 0.38)
+        bd = max(4.0, ld - 1.8)
+        chunks.append(gb.boxes_uv_rect_to_mesh_data([(hx, lh / 2.0, hz, bw, lh, bd, yaw_deg)], UV_TOWN_WALL, top_uv_rect=UV_STONE_TRIM))
+        chunks.append(gb.boxes_uv_rect_to_mesh_data([
+            (hx, 0.15, hz, bw + 0.16, 0.30, bd + 0.6, yaw_deg),
+            (hx, lh * 0.56, hz, bw * 0.82, lh * 0.44, bd + 0.75, yaw_deg),
+            (hx, lh - 0.12, hz, bw + 0.20, 0.26, bd + 0.35, yaw_deg),
+        ], UV_STONE_TRIM))
+        chunks.append(gb.boxes_uv_rect_to_mesh_data([
+            (hx, lh * 0.34, hz, bw * 0.74, 0.20, bd + 1.0, yaw_deg),
+        ], UV_TEAK_WOOD))
+        chunks.append(gb.pitched_roof_to_mesh_data(
+            hx, lh, hz, bw + 0.28, 1.85, bd + 0.32, yaw_deg=yaw_deg,
+            ridge_x_ratio=0.92, ridge_z_ratio=0.09, uv_rect=UV_TERRA_ROOF, cap_uv_rect=UV_STONE_TRIM,
+        ))
+    return chunks
+
+
+def _build_amenity_layers_for_item(a: dict) -> tuple[list[tuple], list[tuple], list[tuple]]:
     px, py, pz = a.get("position_m", [0.0, 0.0, 0.0])
     w, d, h = a.get("size_m", [18.0, 12.0, 3.0])
     yaw_deg = float(a.get("yaw_deg", 0.0))
     kind = a.get("kind", "park-plaza")
-    # Lớp 1: Đế / vỉa bao
-    raw_boxes.append((0.0, 0.05, 0.0, w, 0.10, d))
-    if kind == "school-campus":
-        raw_boxes.append((0.0, h / 2, -d * 0.30, w * 0.86, h, d * 0.28))
-        raw_boxes.append((-w * 0.32, h * 0.44, d * 0.08, w * 0.22, h * 0.88, d * 0.52))
-        raw_boxes.append((w * 0.32, h * 0.44, d * 0.08, w * 0.22, h * 0.88, d * 0.52))
-        raw_boxes.append((0.0, h * 0.42, d * 0.14, 0.18, h * 0.85, 0.18))
-    elif kind == "resort-pool":
-        raw_boxes.append((0.0, 0.22, 0.0, w * 0.78, 0.28, d * 0.68))
-        raw_boxes.append((-w * 0.42, 0.28, 0.0, w * 0.14, 0.36, d * 0.86))
-        raw_boxes.append((w * 0.38, 1.50, 0.0, w * 0.22, 2.8, d * 0.45))
+    struct_raw: list[tuple[float, float, float, float, float, float]] = []
+    water_raw: list[tuple[float, float, float, float, float, float]] = []
+    accent_raw: list[tuple[float, float, float, float, float, float]] = []
+
+    def emit(raw_list: list[tuple[float, float, float, float, float, float]]) -> list[tuple]:
+        out_l: list[tuple] = []
+        for dx, dy, dz, sx, sy, sz in raw_list:
+            rx, rz = _rot_xz(dx, dz, yaw_deg)
+            if abs(yaw_deg) > 1e-6:
+                out_l.append((px + rx, py + dy, pz + rz, sx, sy, sz, yaw_deg))
+            else:
+                out_l.append((px + rx, py + dy, pz + rz, sx, sy, sz))
+        return out_l
+
+    if kind == "resort-pool":
+        struct_raw.append((0.0, 0.08, 0.0, w, 0.16, d))
+        water_raw.append((-w * 0.06, 0.20, 0.0, w * 0.72, 0.18, d * 0.68))
+        struct_raw.append((w * 0.37, 1.45, 0.0, w * 0.20, 2.7, d * 0.48))
+        accent_raw.append((w * 0.37, 2.92, 0.0, w * 0.24, 0.26, d * 0.54))
+        for sz_i in (-0.28, 0.0, 0.28):
+            struct_raw.append((-w * 0.44, 0.35, d * sz_i, w * 0.09, 0.42, d * 0.16))
     elif kind == "sport-courts":
-        raw_boxes.append((0.0, 0.14, 0.0, w * 0.82, 0.08, d * 0.78))
-        raw_boxes.append((0.0, 0.55, 0.0, w * 0.80, 0.90, 0.12))
+        accent_raw.append((0.0, 0.06, 0.0, w, 0.12, d))
+        water_raw.append((-w * 0.23, 0.14, 0.0, w * 0.40, 0.06, d * 0.80))
+        water_raw.append((w * 0.23, 0.14, 0.0, w * 0.40, 0.06, d * 0.80))
+        struct_raw.append((-w * 0.23, 0.55, 0.0, w * 0.38, 0.85, 0.10))
+        struct_raw.append((w * 0.23, 0.55, 0.0, w * 0.38, 0.85, 0.10))
         for sx_m in (-1, 1):
             for sz_m in (-1, 1):
-                raw_boxes.append((sx_m * w * 0.44, 4.5, sz_m * d * 0.42, 0.25, 9.0, 0.25))
+                struct_raw.append((sx_m * w * 0.45, 4.0, sz_m * d * 0.43, 0.22, 8.0, 0.22))
+    elif kind == "school-campus":
+        struct_raw.append((0.0, 0.06, 0.0, w, 0.12, d))
+        accent_raw.append((0.0, 0.14, d * 0.12, w * 0.46, 0.05, d * 0.46))
+        struct_raw.append((0.0, h * 0.5, -d * 0.28, w * 0.86, h, d * 0.28))
+        struct_raw.append((-w * 0.33, h * 0.44, d * 0.08, w * 0.20, h * 0.88, d * 0.50))
+        struct_raw.append((w * 0.33, h * 0.44, d * 0.08, w * 0.20, h * 0.88, d * 0.50))
+        accent_raw.append((0.0, h + 0.32, -d * 0.28, w * 0.88, 0.64, d * 0.30))
+    elif kind == "clubhouse" or kind == "lobby":
+        ch = max(4.8, float(h))
+        struct_raw.append((0.0, 0.10, 0.0, w, 0.20, d))
+        struct_raw.append((0.0, ch * 0.45, -d * 0.05, w * 0.78, ch * 0.90, d * 0.64))
+        accent_raw.append((0.0, ch * 0.93, -d * 0.02, w * 0.88, 0.38, d * 0.76))
+        struct_raw.append((0.0, ch * 0.34, d * 0.34, w * 0.44, 0.28, d * 0.22))
+        water_raw.append((0.0, 0.22, d * 0.38, w * 0.36, 0.14, d * 0.14))
     elif kind == "kids-playground":
-        raw_boxes.append((0.0, 0.12, 0.0, w * 0.72, 0.10, d * 0.72))
-        raw_boxes.append((-w * 0.12, 1.9, 0.0, 2.4, 3.8, 2.4))
-        raw_boxes.append((w * 0.18, 1.3, 0.0, 4.2, 2.6, 0.4))
-        raw_boxes.append((0.0, 4.2, 0.0, w * 0.45, 0.12, d * 0.40))
-    else:  # park-plaza / lobby / clubhouse / dome / other
-        raw_boxes.append((0.0, 0.25, 0.0, w * 0.42, 0.35, d * 0.42))
-        raw_boxes.append((0.0, 2.2, 0.0, 4.5, 0.25, 4.5))
-        for sx_m in (-1, 1):
-            for sz_m in (-1, 1):
-                raw_boxes.append((sx_m * 1.9, 1.1, sz_m * 1.9, 0.22, 2.2, 0.22))
-    out: list[tuple] = []
-    for dx, dy, dz, sx, sy, sz in raw_boxes:
-        rx, rz = _rot_xz(dx, dz, yaw_deg)
-        if abs(yaw_deg) > 1e-6:
-            out.append((px + rx, py + dy, pz + rz, sx, sy, sz, yaw_deg))
-        else:
-            out.append((px + rx, py + dy, pz + rz, sx, sy, sz))
-    return out
+        accent_raw.append((0.0, 0.08, 0.0, w, 0.14, d))
+        struct_raw.append((-w * 0.16, 1.8, 0.0, 2.6, 3.6, 2.6))
+        struct_raw.append((w * 0.18, 1.2, 0.0, 4.0, 2.4, 0.5))
+        accent_raw.append((-w * 0.16, 3.85, 0.0, 3.2, 0.5, 3.2))
+    else:  # park-plaza / dome / other
+        accent_raw.append((0.0, 0.06, 0.0, w, 0.12, d))
+        struct_raw.append((0.0, 0.14, 0.0, w * 0.56, 0.16, d * 0.56))
+        water_raw.append((0.0, 0.26, 0.0, w * 0.28, 0.20, d * 0.28))
+        struct_raw.append((0.0, 1.35, 0.0, 1.4, 2.4, 1.4))
+        for sx_m in (-0.32, 0.32):
+            struct_raw.append((w * sx_m, 1.4, -d * 0.28, 3.4, 2.8, 3.4))
+            accent_raw.append((w * sx_m, 2.9, -d * 0.28, 3.9, 0.28, 3.9))
+    return emit(struct_raw), emit(water_raw), emit(accent_raw)
 
 
-def _build_amenity_boxes(amenities: list[dict]) -> list[tuple[float, float, float, float, float, float]]:
-    boxes: list[tuple[float, float, float, float, float, float]] = []
+def _build_amenity_boxes_for_item(a: dict) -> list[tuple]:
+    s_b, w_b, c_b = _build_amenity_layers_for_item(a)
+    return s_b + w_b + c_b
+
+
+def _build_amenity_boxes(amenities: list[dict]) -> list[tuple]:
+    boxes: list[tuple] = []
     for a in amenities:
         boxes.extend(_build_amenity_boxes_for_item(a))
     return boxes
@@ -1052,18 +1324,23 @@ def _default_behavior_skeleton(cfg: dict, with_preview_media: bool = False) -> d
 
 def _build_project_from_behavior(behavior: dict, out_dir: str, cfg: dict | None = None) -> dict[str, list]:
     gb = RichGlbBuilder()
-    t_ground = gb.image(make_clean_png(128, 128, "ground"))
-    t_facade = gb.image(make_clean_png(128, 128, "facade"))
+    tex_px = 128 if (behavior.get("meta") or {}).get("kind") == "example" else 512
+    t_ground = gb.image(make_clean_png(min(256, tex_px), min(256, tex_px), "ground"))
+    t_facade = gb.image(make_clean_png(tex_px, tex_px, "facade"))
+    t_atlas = gb.image(make_clean_png(tex_px, tex_px, "arch_atlas"))
     t_layout = gb.image(make_clean_png(128, 128, "layout"))
 
-    m_ground = gb.material([1.0, 1.0, 1.0, 1.0], roughness=0.95, texture=t_ground)
-    m_road = gb.material([0.36, 0.37, 0.39, 1.0], roughness=0.9)
-    m_shell = gb.material([0.96, 0.96, 0.98, 1.0], roughness=0.55, texture=t_facade)
-    m_floor_ext = gb.material([0.92, 0.90, 0.86, 1.0], roughness=0.6, texture=t_facade)
+    m_ground = gb.material([1.0, 1.0, 1.0, 1.0], roughness=0.94, texture=t_ground)
+    m_sidewalk = gb.material([0.78, 0.76, 0.72, 1.0], roughness=0.88)
+    m_road = gb.material([0.27, 0.29, 0.32, 1.0], roughness=0.9)
+    m_shell = gb.material([0.98, 0.98, 1.0, 1.0], roughness=0.48, texture=t_facade)
+    m_floor_ext = gb.material([0.92, 0.90, 0.86, 1.0], roughness=0.58, texture=t_facade)
     m_floor_slab = gb.material([1.0, 1.0, 1.0, 1.0], roughness=0.75, texture=t_layout)
     m_unit = gb.material([0.20, 0.60, 0.95, 0.58], roughness=0.35, double_sided=True)
-    m_house = gb.material([0.95, 0.91, 0.85, 1.0], roughness=0.65, texture=t_facade)
-    m_amenity = gb.material([0.32, 0.68, 0.74, 1.0], roughness=0.65)
+    m_house_atlas = gb.material([1.0, 1.0, 1.0, 1.0], roughness=0.62, texture=t_atlas)
+    m_am_struct = gb.material([0.92, 0.89, 0.83, 1.0], roughness=0.62)
+    m_am_water = gb.material([0.16, 0.68, 0.82, 0.92], roughness=0.18)
+    m_am_accent = gb.material([0.28, 0.62, 0.44, 1.0], roughness=0.78)
     m_trunk = gb.material([0.42, 0.30, 0.20, 1.0], roughness=0.9)
     m_crown = gb.material([0.24, 0.58, 0.30, 1.0], roughness=0.85)
 
@@ -1077,10 +1354,10 @@ def _build_project_from_behavior(behavior: dict, out_dir: str, cfg: dict | None 
         gpoly = [(float(p[0]), float(p[1])) for p in parcel_poly_m]
         gb.node_raw_multi_prim(
             "DECOR__ground",
-            [(gb.polygon_prism_to_mesh_data(gpoly, -0.18, -0.02, uv_scale=(4.0, 4.0)), m_ground)],
+            [(gb.polygon_prism_to_mesh_data(gpoly, -0.18, -0.02, uv_scale=(6.0, 6.0)), m_ground)],
         )
     else:
-        gb.node_boxes_uv("DECOR__ground", [(gcx, -0.1, gcz, gw, 0.2, gd)], m_ground)
+        gb.node_boxes_uv("DECOR__ground", [(gcx, -0.1, gcz, gw, 0.2, gd)], m_ground, uv_scale=(6.0, 6.0))
 
     road_boxes: list[tuple] = []
     if isinstance(cfg, dict) and isinstance(cfg.get("road_segments_m"), list):
@@ -1089,29 +1366,70 @@ def _build_project_from_behavior(behavior: dict, out_dir: str, cfg: dict | None 
                 pts = seg.get("points_m") or []
                 rw = float(seg.get("width_m", 8.5))
                 for i in range(len(pts) - 1):
-                    road_boxes.append(_road_segment_to_box(pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1], rw))
+                    road_boxes.append(_road_segment_to_box(pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1], rw, y=0.028, h=0.036))
             elif isinstance(seg, (list, tuple)) and len(seg) >= 2:
                 p0, p1 = seg[0], seg[1]
                 rw = float(seg[2]) if len(seg) >= 3 else 8.5
-                road_boxes.append(_road_segment_to_box(p0[0], p0[1], p1[0], p1[1], rw))
+                road_boxes.append(_road_segment_to_box(p0[0], p0[1], p1[0], p1[1], rw, y=0.028, h=0.036))
     if isinstance(cfg, dict) and isinstance(cfg.get("road_boxes_m"), list) and cfg.get("road_boxes_m"):
         road_boxes.extend(tuple(float(v) for v in rb) for rb in cfg["road_boxes_m"])
     if not road_boxes:
         road_boxes = [
-            (0.0, 0.02, 0.0, gw * 0.85, 0.04, 8.0),
-            (0.0, 0.02, 0.0, 8.0, 0.04, gd * 0.85),
+            (0.0, 0.028, 0.0, gw * 0.85, 0.036, 8.0),
+            (0.0, 0.028, 0.0, 8.0, 0.036, gd * 0.85),
         ]
-    gb.node_boxes_uv("DECOR__internal_road", road_boxes, m_road)
+    sidewalk_boxes: list[tuple] = []
+    for rb in road_boxes:
+        rcx, _, rcz, rsx, _, rsz = float(rb[0]), float(rb[1]), float(rb[2]), float(rb[3]), float(rb[4]), float(rb[5])
+        ryaw = float(rb[6]) if len(rb) >= 7 else 0.0
+        sw_w = rsx + (0.6 if rsx >= rsz else 2.8)
+        sw_d = rsz + (2.8 if rsx >= rsz else 0.6)
+        sidewalk_boxes.append((rcx, 0.012, rcz, sw_w, 0.024, sw_d, ryaw) if abs(ryaw) > 1e-6 else (rcx, 0.012, rcz, sw_w, 0.024, sw_d))
+    gb.node_multi_prim("DECOR__internal_road", [(sidewalk_boxes, m_sidewalk, (1, 1), None), (road_boxes, m_road, (1, 1), None)])
 
     if isinstance(cfg, dict) and isinstance(cfg.get("decor_buildings_m"), list) and cfg["decor_buildings_m"]:
-        decor_boxes = [tuple(float(v) for v in db) for db in cfg["decor_buildings_m"]]
-        gb.node_boxes_uv("DECOR__site_mass", decor_boxes, m_house)
+        decor_chunks: list[tuple[list, list, list, list]] = []
+        for db in cfg["decor_buildings_m"]:
+            dcx, dcy, dcz, dsx, dsy, dsz = float(db[0]), float(db[1]), float(db[2]), float(db[3]), float(db[4]), float(db[5])
+            dyaw = float(db[6]) if len(db) >= 7 else 0.0
+            if dsy <= 4.5:
+                decor_chunks.append(gb.boxes_uv_rect_to_mesh_data([(dcx, dcy, dcz, dsx, dsy, dsz, dyaw)], UV_STONE_TRIM))
+                decor_chunks.append(gb.boxes_uv_rect_to_mesh_data([(dcx, dsy + 0.35, dcz, dsx * 0.55, 0.7, dsz * 0.55, dyaw)], UV_STONE_TRIM))
+            else:
+                long_x = dsx >= dsz
+                bar_len = dsx if long_x else dsz
+                bar_dep = dsz if long_x else dsx
+                eff_yaw = dyaw if long_x else (dyaw + 90.0)
+                n_sub = max(1, int(round(bar_len / 6.8)))
+                sub_w = (bar_len - max(0, n_sub - 1) * 0.45) / float(n_sub)
+                rad_e = math.radians(eff_yaw)
+                tx_d, tz_d = math.cos(rad_e), math.sin(rad_e)
+                dk = "shophouse" if dsy >= 14.0 else "townhouse"
+                for si in range(n_sub):
+                    off = -bar_len / 2.0 + sub_w / 2.0 + si * (sub_w + 0.45)
+                    decor_chunks.extend(_build_detailed_house_mesh(
+                        gb, dcx + off * tx_d, dcz + off * tz_d, sub_w, bar_dep + 1.4, dsy, eff_yaw, dk,
+                    ))
+        if decor_chunks:
+            gb.node_raw_multi_prim("DECOR__site_mass", [(gb.merge_mesh_data(decor_chunks), m_house_atlas)])
 
     amenity_src = (cfg or {}).get("amenities") or (behavior.get("amenities") or {}).get("items") or []
     if amenity_src:
-        am_boxes = _build_amenity_boxes(amenity_src)
-        if am_boxes:
-            gb.node_boxes_uv("DECOR__amenities", am_boxes, m_amenity)
+        am_s_all, am_w_all, am_c_all = [], [], []
+        for a_it in amenity_src:
+            sb_l, wb_l, cb_l = _build_amenity_layers_for_item(a_it)
+            am_s_all.extend(sb_l)
+            am_w_all.extend(wb_l)
+            am_c_all.extend(cb_l)
+        am_parts = []
+        if am_s_all:
+            am_parts.append((am_s_all, m_am_struct, (1, 1), None))
+        if am_w_all:
+            am_parts.append((am_w_all, m_am_water, (1, 1), None))
+        if am_c_all:
+            am_parts.append((am_c_all, m_am_accent, (1, 1), None))
+        if am_parts:
+            gb.node_multi_prim("DECOR__amenities", am_parts)
         am_aabbs = _build_amenity_pick_aabbs(amenity_src)
         for item in (behavior.get("amenities") or {}).get("items") or []:
             k = item.get("key")
@@ -1151,16 +1469,22 @@ def _build_project_from_behavior(behavior: dict, out_dir: str, cfg: dict | None 
 
         grp = gb.node(bl["node"])
         if bldg_poly:
-            rim_poly = _offset_polygon_outward(bldg_poly, 0.22)
+            rim_poly = _offset_polygon_outward(bldg_poly, 0.24)
+            podium_poly = _offset_polygon_outward(bldg_poly, 1.4)
+            crown_poly = _offset_polygon_outward(bldg_poly, -2.2)
+            pod_h = min(6.6, top * 0.22)
             shell_chunks = [
-                gb.polygon_prism_to_mesh_data(bldg_poly, 0.0, top, uv_scale=(2.0, max(1.0, top / 6.0))),
-                gb.polygon_prism_to_mesh_data(rim_poly, 0.0, 0.32, uv_scale=(1.0, 1.0)),
-                gb.polygon_prism_to_mesh_data(rim_poly, max(0.0, top - 0.36), top + 0.08, uv_scale=(1.0, 1.0)),
+                gb.polygon_prism_to_mesh_data(podium_poly, 0.0, pod_h, uv_scale=(2.0, 1.0)),
+                gb.polygon_prism_to_mesh_data(bldg_poly, 0.0, top, uv_scale=(3.0, max(1.0, top / 8.0))),
+                gb.polygon_prism_to_mesh_data(rim_poly, 0.0, 0.34, uv_scale=(1.0, 1.0)),
+                gb.polygon_prism_to_mesh_data(rim_poly, max(0.0, top - 0.38), top + 0.12, uv_scale=(1.0, 1.0)),
             ]
-            for f in floors[::max(1, len(floors) // 3)]:
+            if len(crown_poly) >= 3 and top >= 12.0:
+                shell_chunks.append(gb.polygon_prism_to_mesh_data(crown_poly, top, top + 2.6, uv_scale=(1.5, 0.5)))
+            for f in floors[::max(1, min(3, len(floors)))]:
                 belt_y = float(f["base_m"]) + float(f["height_m"]) - 0.14
                 if 0.6 < belt_y < top - 0.6:
-                    shell_chunks.append(gb.polygon_prism_to_mesh_data(_offset_polygon_outward(bldg_poly, 0.14), belt_y, belt_y + 0.18))
+                    shell_chunks.append(gb.polygon_prism_to_mesh_data(_offset_polygon_outward(bldg_poly, 0.16), belt_y, belt_y + 0.18))
             gb.node_raw_multi_prim(bl["node"] + "__SHELL", [(gb.merge_mesh_data(shell_chunks), m_shell)], parent=grp)
             fp_xs = [p[0] for p in bldg_poly]
             fp_zs = [p[1] for p in bldg_poly]
@@ -1168,18 +1492,27 @@ def _build_project_from_behavior(behavior: dict, out_dir: str, cfg: dict | None 
             inner_poly = _offset_polygon_outward(bldg_poly, -0.24)
             floor_rim_poly = _offset_polygon_outward(bldg_poly, 0.14)
         else:
-            rim_w, rim_d = tw + 0.36, td + 0.36
+            rim_w, rim_d = tw + 0.44, td + 0.44
+            pod_h = min(6.8, top * 0.22)
             shell_boxes = [
+                (cx, pod_h / 2.0, cz, tw + 3.2, pod_h, td + 3.2),
+                (cx, min(4.0, pod_h * 0.68), cz + td / 2.0 + 2.4, tw * 0.38, 0.42, 3.2),
                 (cx, top / 2.0, cz, tw, top, td),
-                (cx, 0.16, cz, rim_w, 0.32, rim_d),
-                (cx, top - 0.14, cz, rim_w, 0.36, rim_d),
-                (cx, top + 0.6, cz, tw * 0.5, 1.2, td * 0.5),
+                (cx, top / 2.0, cz, tw * 0.72, top + 0.2, td + 0.9),
+                (cx, 0.18, cz, rim_w + 3.2, 0.36, rim_d + 3.2),
+                (cx, top - 0.16, cz, rim_w, 0.42, rim_d),
+                (cx, top + 1.3, cz, tw * 0.62, 2.6, td * 0.62),
+                (cx, top + 3.2, cz, tw * 0.32, 1.4, td * 0.32),
             ]
+            for f in floors[::3]:
+                by = float(f["base_m"]) + float(f["height_m"]) - 0.10
+                if pod_h < by < top - 0.8:
+                    shell_boxes.append((cx, by, cz, tw + 0.56, 0.20, td + 1.1))
             gb.node_boxes_uv(
                 bl["node"] + "__SHELL",
                 shell_boxes,
                 m_shell,
-                uv_scale=(2.0, max(1.0, top / 6.0)),
+                uv_scale=(3.0, max(1.0, top / 8.0)),
                 parent=grp,
             )
             poly_top_uv = (cx - tw / 2.0, cz - td / 2.0, tw, td)
@@ -1241,8 +1574,10 @@ def _build_project_from_behavior(behavior: dict, out_dir: str, cfg: dict | None 
         z_yaw = float(cz_cfg.get("yaw_deg", 0.0))
         cfg_units = {str(u["unit_code"]).strip().upper(): u for u in cz_cfg.get("units", [])}
         grp = gb.node(z["node"])
-        houses, shells = [], []
+        house_chunks: list[tuple[list, list, list, list]] = []
+        shells = []
         cols = max(1, min(len(lots), 4))
+        z_lbl_low = str(z.get("label") or z.get("key") or "").lower()
         for i, u in enumerate(lots):
             cu = cfg_units.get(u["unit_code"], {})
             u_yaw = float(cu.get("yaw_deg", z_yaw))
@@ -1256,16 +1591,20 @@ def _build_project_from_behavior(behavior: dict, out_dir: str, cfg: dict | None 
                 rx, rz = _rot_xz(dx, dz, u_yaw)
                 hx, hz = cx + rx, cz + rz
                 lw, ld, lh = LOT_W, LOT_D, LOT_H
+            ukind = str(u.get("kind") or "")
+            if ukind != "villa" and ("shophouse" in z_lbl_low or lh >= 13.9):
+                ukind = "shophouse"
+            elif "biệt thự" in z_lbl_low or str(z.get("key") or "").upper().startswith("BT"):
+                ukind = "villa"
+            house_chunks.extend(_build_detailed_house_mesh(gb, hx, hz, lw, ld, lh, u_yaw, ukind))
+            roof_extra = 2.2 if ukind in ("shophouse", "villa") else 1.9
+            tot_h = lh + roof_extra
             if abs(u_yaw) > 1e-6:
-                houses.append((hx, lh / 2.0, hz, max(1.0, lw - 0.7), lh, max(1.0, ld - 1.6), u_yaw))
-                houses.append((hx, lh + 0.6, hz, max(0.8, lw - 1.6), 1.2, max(0.8, ld - 3.4), u_yaw))
-                shells.append((u["node"], (hx, lh / 2.0 + 0.1, hz, lw, lh + 0.2, ld, u_yaw)))
+                shells.append((u["node"], (hx, tot_h / 2.0, hz, lw, tot_h, ld, u_yaw)))
             else:
-                houses.append((hx, lh / 2.0, hz, max(1.0, lw - 1.0), lh, max(1.0, ld - 2.0)))
-                houses.append((hx, lh + 0.6, hz, max(0.8, lw - 2.0), 1.2, max(0.8, ld - 4.0)))
-                shells.append((u["node"], (hx, lh / 2.0 + 0.1, hz, lw, lh + 0.2, ld)))
-        if houses:
-            gb.node_boxes_uv(z["node"] + "__MASS", houses, m_house, parent=grp)
+                shells.append((u["node"], (hx, tot_h / 2.0, hz, lw, tot_h, ld)))
+        if house_chunks:
+            gb.node_raw_multi_prim(z["node"] + "__MASS", [(gb.merge_mesh_data(house_chunks), m_house_atlas)], parent=grp)
         for uname, box in shells:
             gb.node_boxes_uv(uname, [box], m_unit, visible=False, parent=grp)
 
@@ -1281,37 +1620,80 @@ def _build_project_from_behavior(behavior: dict, out_dir: str, cfg: dict | None 
     return picks
 
 
+def _poly_overlaps_parcel(poly: list[tuple[float, float]], parcel_xz: list[tuple[float, float]]) -> bool:
+    if not parcel_xz or not poly:
+        return False
+    cx = sum(p[0] for p in poly) / len(poly)
+    cz = sum(p[1] for p in poly) / len(poly)
+    if vb.point_in_polygon((cx, cz), parcel_xz):
+        return True
+    return any(vb.point_in_polygon(p, parcel_xz) for p in poly)
+
+
+def _dist_pt_to_poly_edges(pt: tuple[float, float], poly: list[tuple[float, float]]) -> float:
+    if not poly:
+        return float("inf")
+    n = len(poly)
+    return min(_closest_point_on_seg_xz(pt[0], pt[1], poly[i][0], poly[i][1], poly[(i + 1) % n][0], poly[(i + 1) % n][1])[2] for i in range(n))
+
+
 def _build_context_from_behavior(behavior: dict, out_dir: str, osm_ctx: dict | None = None) -> None:
     if not behavior["assets"].get("context"):
         return
     gb = RichGlbBuilder()
-    m_bld = gb.material([0.72, 0.72, 0.74, 0.35], roughness=0.9)
-    m_road = gb.material([0.35, 0.36, 0.38, 1.0], roughness=0.95)
-    m_water = gb.material([0.35, 0.60, 0.85, 1.0], roughness=0.2)
-    m_park = gb.material([0.45, 0.65, 0.35, 1.0], roughness=0.95)
+    m_bld = gb.material([0.84, 0.85, 0.88, 0.62], roughness=0.88)
+    m_roof = gb.material([0.62, 0.53, 0.49, 0.70], roughness=0.84)
+    m_road = gb.material([0.45, 0.47, 0.51, 0.34], roughness=0.95)
+    m_rail = gb.material([0.38, 0.36, 0.35, 0.55], roughness=0.85)
+    m_water = gb.material([0.32, 0.63, 0.86, 0.78], roughness=0.22)
+    m_park = gb.material([0.50, 0.72, 0.43, 0.48], roughness=0.95)
+    m_trunk = gb.material([0.43, 0.31, 0.21, 0.88], roughness=0.9)
+    m_crown = gb.material([0.28, 0.59, 0.33, 0.84], roughness=0.85)
 
     bounds = behavior["camera"]["constraints"]["bounds_m"]
     span = max(bounds["max_x"] - bounds["min_x"], bounds["max_z"] - bounds["min_z"])
     origin = behavior["origin_geo"]
     parcel_lnglat = (behavior.get("map_base") or {}).get("parcel_polygon_lnglat") or []
     parcel_xz = [vb.lnglat_to_xz(p[0], p[1], origin) for p in parcel_lnglat] if len(parcel_lnglat) >= 3 else []
+    pcx = sum(p[0] for p in parcel_xz) / len(parcel_xz) if parcel_xz else 0.0
+    pcz = sum(p[1] for p in parcel_xz) / len(parcel_xz) if parcel_xz else 0.0
+    max_ctx_r = max(560.0, span * 1.65)
 
-    blds, roads, water, park = [], [], [], []
-    if osm_ctx:
-        for b in osm_ctx.get("buildings", []):
-            poly = b.get("polygon_m") or []
-            if not poly:
-                continue
-            xs = [float(p[0]) for p in poly]
-            zs = [float(p[1]) for p in poly]
-            bcx, bcz = (min(xs) + max(xs)) / 2.0, (min(zs) + max(zs)) / 2.0
-            if parcel_xz and (
-                vb.point_in_polygon((bcx, bcz), parcel_xz)
-                or any(vb.point_in_polygon((float(p[0]), float(p[1])), parcel_xz) for p in poly)
-            ):
-                continue
-            h = float(b.get("height_m", 14.0))
-            blds.append((bcx, h / 2.0, bcz, max(4.0, max(xs) - min(xs)), h, max(4.0, max(zs) - min(zs))))
+    bld_wall_chunks: list[tuple[list, list, list, list]] = []
+    bld_roof_chunks: list[tuple[list, list, list, list]] = []
+    road_boxes: list[tuple] = []
+    rail_boxes: list[tuple] = []
+    water_chunks: list[tuple[list, list, list, list]] = []
+    park_chunks: list[tuple[list, list, list, list]] = []
+    ctx_trees: list[dict] = []
+
+    CELL = 3.0
+    occ: set[tuple[int, int]] = set()
+
+    def mark_disc(x: float, z: float, rad: float) -> None:
+        r_cells = max(1, int(math.ceil(rad / CELL)))
+        r2 = rad * rad
+        gx0, gz0 = int(round(x / CELL)), int(round(z / CELL))
+        for dx_i in range(-r_cells, r_cells + 1):
+            for dz_i in range(-r_cells, r_cells + 1):
+                if (dx_i * dx_i + dz_i * dz_i) * (CELL * CELL) <= r2:
+                    occ.add((gx0 + dx_i, gz0 + dz_i))
+
+    def is_free(x: float, z: float, rad: float = 4.5) -> bool:
+        if parcel_xz and (vb.point_in_polygon((x, z), parcel_xz) or _dist_pt_to_poly_edges((x, z), parcel_xz) < 14.0):
+            return False
+        r_cells = max(1, int(math.ceil(rad / CELL)))
+        r2 = rad * rad
+        gx0, gz0 = int(round(x / CELL)), int(round(z / CELL))
+        for dx_i in range(-r_cells, r_cells + 1):
+            for dz_i in range(-r_cells, r_cells + 1):
+                if (dx_i * dx_i + dz_i * dz_i) * (CELL * CELL) <= r2 and (gx0 + dx_i, gz0 + dz_i) in occ:
+                    return False
+        return True
+
+    real_bld_count = 0
+    if isinstance(osm_ctx, dict) and any(osm_ctx.get(k) for k in ("buildings", "roads", "water", "park", "rails")):
+        raw_road_segs: list[tuple[float, float, float, float, float, float, bool]] = []
         for r_item in osm_ctx.get("roads", []):
             pts = r_item.get("points_m") or []
             w = float(r_item.get("width_m", 8.0))
@@ -1320,39 +1702,207 @@ def _build_context_from_behavior(behavior: dict, out_dir: str, osm_ctx: dict | N
             for i in range(len(pts) - 1):
                 x0, z0 = float(pts[i][0]), float(pts[i][1])
                 x1, z1 = float(pts[i + 1][0]), float(pts[i + 1][1])
+                mx, mz = (x0 + x1) / 2.0, (z0 + z1) / 2.0
+                d_center = math.hypot(mx - pcx, mz - pcz)
+                if d_center > max_ctx_r:
+                    continue
+                slen = math.hypot(x1 - x0, z1 - z0)
+                steps = max(1, int(math.ceil(slen / 4.0)))
+                for si in range(steps + 1):
+                    t = si / float(steps)
+                    mark_disc(x0 + t * (x1 - x0), z0 + t * (z1 - z0), w * 0.5 + 1.6)
                 if not is_major and parcel_xz:
-                    mx, mz = (x0 + x1) / 2.0, (z0 + z1) / 2.0
                     if vb.point_in_polygon((mx, mz), parcel_xz) and vb.point_in_polygon((x0, z0), parcel_xz) and vb.point_in_polygon((x1, z1), parcel_xz):
                         continue
-                roads.append(_road_segment_to_box(x0, z0, x1, z1, w, y=0.01, h=0.02))
+                raw_road_segs.append((0.0 if is_major else 1.0, d_center, x0, z0, x1, z1, w))
+        raw_road_segs.sort(key=lambda it: (it[0], it[1]))
+        for _, _, x0, z0, x1, z1, w in raw_road_segs[:520]:
+            road_boxes.append(_road_segment_to_box(x0, z0, x1, z1, w, y=0.008, h=0.016))
+
+        for rl in osm_ctx.get("rails", []):
+            pts = rl.get("points_m") or []
+            rw = float(rl.get("width_m", 4.2))
+            for i in range(len(pts) - 1):
+                x0, z0 = float(pts[i][0]), float(pts[i][1])
+                x1, z1 = float(pts[i + 1][0]), float(pts[i + 1][1])
+                if math.hypot((x0 + x1) / 2.0 - pcx, (z0 + z1) / 2.0 - pcz) <= max_ctx_r:
+                    rail_boxes.append(_road_segment_to_box(x0, z0, x1, z1, rw, y=0.012, h=0.025))
+                    mark_disc((x0 + x1) / 2.0, (z0 + z1) / 2.0, rw + 4.0)
+
         for wt in osm_ctx.get("water", []):
-            cx, cz = wt.get("center_m", [0.0, 0.0])
-            sx, sz = wt.get("size_m", [40.0, 20.0])
-            water.append((float(cx), 0.005, float(cz), float(sx), 0.01, float(sz)))
+            if wt.get("polygon_m"):
+                poly = [(float(p[0]), float(p[1])) for p in wt["polygon_m"]]
+                if len(poly) >= 3 and not _poly_overlaps_parcel(poly, parcel_xz):
+                    cx_w = sum(p[0] for p in poly) / len(poly)
+                    cz_w = sum(p[1] for p in poly) / len(poly)
+                    if math.hypot(cx_w - pcx, cz_w - pcz) <= max_ctx_r * 1.15:
+                        water_chunks.append(gb.polygon_prism_to_mesh_data(poly, 0.005, 0.024))
+                        for p in poly[::max(1, len(poly) // 12)]:
+                            mark_disc(p[0], p[1], 8.0)
+            elif wt.get("points_m"):
+                pts = wt["points_m"]
+                ww = float(wt.get("width_m", 5.0))
+                w_boxes = []
+                for i in range(len(pts) - 1):
+                    x0, z0 = float(pts[i][0]), float(pts[i][1])
+                    x1, z1 = float(pts[i + 1][0]), float(pts[i + 1][1])
+                    mx, mz = (x0 + x1) / 2.0, (z0 + z1) / 2.0
+                    if math.hypot(mx - pcx, mz - pcz) > max_ctx_r:
+                        continue
+                    if parcel_xz and (vb.point_in_polygon((mx, mz), parcel_xz) or vb.point_in_polygon((x0, z0), parcel_xz) or vb.point_in_polygon((x1, z1), parcel_xz)):
+                        continue
+                    w_boxes.append(_road_segment_to_box(x0, z0, x1, z1, ww, y=0.006, h=0.018))
+                    mark_disc(mx, mz, ww * 0.5 + 4.0)
+                if w_boxes:
+                    water_chunks.append(gb.boxes_to_mesh_data(w_boxes))
+            elif wt.get("center_m") and wt.get("size_m"):
+                cx_w, cz_w = float(wt["center_m"][0]), float(wt["center_m"][1])
+                sx_w, sz_w = float(wt["size_m"][0]), float(wt["size_m"][1])
+                if not (parcel_xz and vb.point_in_polygon((cx_w, cz_w), parcel_xz)):
+                    water_chunks.append(gb.boxes_to_mesh_data([(cx_w, 0.006, cz_w, sx_w, 0.016, sz_w)]))
+                    mark_disc(cx_w, cz_w, max(sx_w, sz_w) * 0.5)
+
         for pk in osm_ctx.get("park", []):
-            cx, cz = pk.get("center_m", [0.0, 0.0])
-            sx, sz = pk.get("size_m", [40.0, 40.0])
-            park.append((float(cx), 0.01, float(cz), float(sx), 0.02, float(sz)))
+            if pk.get("polygon_m"):
+                poly = [(float(p[0]), float(p[1])) for p in pk["polygon_m"]]
+                if len(poly) >= 3 and not _poly_overlaps_parcel(poly, parcel_xz):
+                    cx_p = sum(p[0] for p in poly) / len(poly)
+                    cz_p = sum(p[1] for p in poly) / len(poly)
+                    if math.hypot(cx_p - pcx, cz_p - pcz) <= max_ctx_r:
+                        park_chunks.append(gb.polygon_prism_to_mesh_data(poly, 0.004, 0.020))
+                        mark_disc(cx_p, cz_p, 8.0)
+                        if len(ctx_trees) < 190:
+                            ctx_trees.append({"species": "shade-broadleaf", "position_m": [round(cx_p, 2), 0.0, round(cz_p, 2)], "scale": 1.15})
+                            for p_v in poly[::max(2, len(poly) // 4)]:
+                                tx_p, tz_p = (cx_p + p_v[0]) * 0.5, (cz_p + p_v[1]) * 0.5
+                                if len(ctx_trees) < 190 and not (parcel_xz and vb.point_in_polygon((tx_p, tz_p), parcel_xz)):
+                                    ctx_trees.append({"species": "shade-broadleaf", "position_m": [round(tx_p, 2), 0.0, round(tz_p, 2)], "scale": 1.0})
+            elif pk.get("center_m") and pk.get("size_m"):
+                cx_p, cz_p = float(pk["center_m"][0]), float(pk["center_m"][1])
+                sx_p, sz_p = float(pk["size_m"][0]), float(pk["size_m"][1])
+                if not (parcel_xz and vb.point_in_polygon((cx_p, cz_p), parcel_xz)):
+                    park_chunks.append(gb.boxes_to_mesh_data([(cx_p, 0.005, cz_p, sx_p, 0.015, sz_p)]))
+                    mark_disc(cx_p, cz_p, max(sx_p, sz_p) * 0.5)
 
-    if not blds:
-        r = span * 0.8
-        for i in range(24):
-            ang = i / 24.0 * 6.283185
-            blds.append((math.cos(ang) * r, 6.0 + (i % 5) * 2.0, math.sin(ang) * r, 14.0, 12.0 + (i % 5) * 4.0, 14.0))
-    if not roads:
-        r = span * 0.8
-        roads = [(0.0, 0.01, -r * 0.65, span * 2.2, 0.02, 12.0), (r * 0.65, 0.01, 0.0, 12.0, 0.02, span * 2.2)]
-    if not water:
-        r = span * 0.8
-        water = [(-r * 0.7, 0.005, r * 0.7, span * 0.5, 0.01, span * 0.35)]
-    if not park:
-        r = span * 0.8
-        park = [(r * 0.7, 0.01, r * 0.7, span * 0.4, 0.02, span * 0.4)]
+        cand_blds = []
+        for b in osm_ctx.get("buildings", []):
+            poly = [(float(p[0]), float(p[1])) for p in (b.get("polygon_m") or [])]
+            if len(poly) < 3 or _poly_overlaps_parcel(poly, parcel_xz):
+                continue
+            bcx = sum(p[0] for p in poly) / len(poly)
+            bcz = sum(p[1] for p in poly) / len(poly)
+            d_b = math.hypot(bcx - pcx, bcz - pcz)
+            if d_b <= max_ctx_r:
+                cand_blds.append((d_b, bcx, bcz, poly, float(b.get("height_m", 11.5))))
+        cand_blds.sort(key=lambda it: it[0])
+        for _, bcx, bcz, poly, h in cand_blds[:180]:
+            ccw_poly = _ensure_ccw_xz(poly[:16])
+            bld_wall_chunks.append(gb.polygon_prism_to_mesh_data(ccw_poly, 0.0, h))
+            cap_poly = _offset_polygon_outward(ccw_poly, -0.35 if h > 16.0 else 0.25)
+            if len(cap_poly) >= 3:
+                bld_roof_chunks.append(gb.polygon_prism_to_mesh_data(cap_poly, h, h + (0.55 if h > 16.0 else 0.85)))
+            xs_b = [p[0] for p in poly]
+            zs_b = [p[1] for p in poly]
+            mark_disc(bcx, bcz, max(6.0, max(max(xs_b) - min(xs_b), max(zs_b) - min(zs_b)) * 0.52))
+            real_bld_count += 1
 
-    gb.node_boxes_uv("CONTEXT__buildings", blds, m_bld, extras={"layer": "surrounding_buildings"})
-    gb.node_boxes_uv("CONTEXT__roads", roads, m_road)
-    gb.node_boxes_uv("CONTEXT__water", water, m_water)
-    gb.node_boxes_uv("CONTEXT__park", park, m_park)
+        # Smart suburban street-side neighbor infill + avenue trees along real OSM streets outside parcel
+        infill_walls: list[tuple] = []
+        infill_count = 0
+        want_infill = real_bld_count < 140
+        for r_item in osm_ctx.get("roads", []):
+            hw = str(r_item.get("highway") or "")
+            if hw not in ("residential", "tertiary", "secondary", "primary", "trunk", "living_street", "unclassified"):
+                continue
+            pts = r_item.get("points_m") or []
+            rw = float(r_item.get("width_m", 8.0))
+            can_house = want_infill and hw in ("residential", "tertiary", "secondary", "primary", "trunk", "living_street", "unclassified")
+            for i in range(len(pts) - 1):
+                x0, z0 = float(pts[i][0]), float(pts[i][1])
+                x1, z1 = float(pts[i + 1][0]), float(pts[i + 1][1])
+                slen = math.hypot(x1 - x0, z1 - z0)
+                if slen < 18.0 or math.hypot((x0 + x1) * 0.5 - pcx, (z0 + z1) * 0.5 - pcz) > min(500.0, max_ctx_r * 0.88):
+                    continue
+                tx_r, tz_r = (x1 - x0) / slen, (z1 - z0) / slen
+                nx_r, nz_r = -tz_r, tx_r
+                yaw_r = round(math.degrees(math.atan2(tz_r, tx_r)), 2)
+
+                # Curbside street trees every 28m
+                if len(ctx_trees) < 200:
+                    t_cur = 12.0
+                    while t_cur < slen - 10.0 and len(ctx_trees) < 200:
+                        for side in (-1.0, 1.0):
+                            trx = x0 + tx_r * t_cur + nx_r * side * (rw * 0.5 + 2.2)
+                            trz = z0 + tz_r * t_cur + nz_r * side * (rw * 0.5 + 2.2)
+                            if not (parcel_xz and (vb.point_in_polygon((trx, trz), parcel_xz) or _dist_pt_to_poly_edges((trx, trz), parcel_xz) < 10.0)):
+                                ctx_trees.append({"species": "shade-broadleaf", "position_m": [round(trx, 2), 0.0, round(trz, 2)], "scale": 0.95})
+                        t_cur += 28.0
+
+                if can_house and infill_count < 175:
+                    step_house = 24.0 if hw in ("trunk", "primary") else 16.5
+                    setback_h = (rw * 0.5 + 11.5) if hw in ("trunk", "primary") else (rw * 0.5 + 9.2)
+                    s_cur = 12.0
+                    while s_cur < slen - 11.0 and infill_count < 175:
+                        for side in (-1.0, 1.0):
+                            if infill_count >= 175:
+                                break
+                            hx = x0 + tx_r * s_cur + nx_r * side * setback_h
+                            hz = z0 + tz_r * s_cur + nz_r * side * setback_h
+                            if not is_free(hx, hz, rad=4.6):
+                                continue
+                            seed = abs(int(round(hx * 7.0 + hz * 13.0))) % 17
+                            hw_lot = 5.4 + (seed % 4) * 0.7
+                            hd_lot = 10.6 + (seed % 3) * 1.1
+                            hh_lot = 7.4 + (seed % 4) * 1.8
+                            infill_walls.append((round(hx, 2), round(hh_lot * 0.5, 2), round(hz, 2), hw_lot, hh_lot, hd_lot, yaw_r))
+                            bld_roof_chunks.append(gb.pitched_roof_to_mesh_data(
+                                round(hx, 2), hh_lot, round(hz, 2), hw_lot + 0.35, 1.55, hd_lot + 0.35,
+                                yaw_deg=yaw_r, ridge_x_ratio=0.78 if (seed % 2 == 0) else 0.45, ridge_z_ratio=0.10,
+                            ))
+                            mark_disc(hx, hz, 6.2)
+                            infill_count += 1
+                        s_cur += step_house
+        if infill_walls:
+            bld_wall_chunks.append(gb.boxes_to_mesh_data(infill_walls))
+
+    if not bld_wall_chunks and not road_boxes:
+        # Offline fallback when no OSM data was supplied (e.g. unit test / offline sample):
+        # render compact neighbor houses & perimeter avenues WITHOUT any giant synthetic park/water squares.
+        r = max(140.0, span * 0.68)
+        fb_walls = []
+        for i in range(20):
+            ang = i / 20.0 * 6.283185
+            hx = round(pcx + math.cos(ang) * r, 2)
+            hz = round(pcz + math.sin(ang) * r, 2)
+            hh = 8.0 + (i % 4) * 2.4
+            yaw_f = round(math.degrees(ang) + 90.0, 2)
+            fb_walls.append((hx, hh * 0.5, hz, 7.5, hh, 12.0, yaw_f))
+            bld_roof_chunks.append(gb.pitched_roof_to_mesh_data(hx, hh, hz, 7.9, 1.7, 12.4, yaw_deg=yaw_f))
+            ctx_trees.append({"species": "shade-broadleaf", "position_m": [round(pcx + math.cos(ang) * (r - 12.0), 2), 0.0, round(pcz + math.sin(ang) * (r - 12.0), 2)], "scale": 1.0})
+        bld_wall_chunks.append(gb.boxes_to_mesh_data(fb_walls))
+        road_boxes = [
+            (pcx, 0.008, pcz - r * 0.82, span * 1.8, 0.016, 10.0),
+            (pcx + r * 0.82, 0.008, pcz, 10.0, 0.016, span * 1.8),
+        ]
+
+    if bld_wall_chunks:
+        parts_bld = [(gb.merge_mesh_data(bld_wall_chunks), m_bld)]
+        if bld_roof_chunks:
+            parts_bld.append((gb.merge_mesh_data(bld_roof_chunks), m_roof))
+        gb.node_raw_multi_prim("CONTEXT__buildings", parts_bld, extras={"layer": "surrounding_buildings"})
+    if road_boxes:
+        gb.node_boxes_uv("CONTEXT__roads", road_boxes, m_road)
+    if rail_boxes:
+        gb.node_boxes_uv("CONTEXT__rails", rail_boxes[:160], m_rail)
+    if water_chunks:
+        gb.node_raw_multi_prim("CONTEXT__water", [(gb.merge_mesh_data(water_chunks), m_water)])
+    if park_chunks:
+        gb.node_raw_multi_prim("CONTEXT__park", [(gb.merge_mesh_data(park_chunks), m_park)])
+    if ctx_trees:
+        tree_cap = 115 if real_bld_count >= 140 else 175
+        trunks_c, crowns_c = _build_tree_boxes(ctx_trees[:tree_cap])
+        if trunks_c or crowns_c:
+            gb.node_multi_prim("CONTEXT__trees", [(trunks_c, m_trunk, (1, 1), None), (crowns_c, m_crown, (1, 1), None)])
     gb.write(os.path.join(out_dir, behavior["assets"]["context"]["path"]))
 
 

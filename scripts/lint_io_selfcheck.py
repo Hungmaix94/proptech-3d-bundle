@@ -299,6 +299,19 @@ def check_bad_outputs(r: Runner, bundles: dict, tmp: str) -> None:
     _json_write(bad_lo_cp, bad_lo_cfg)
     rep_trunk = lint_io.lint_output(d, input_path=bad_lo_cp)
     r.check("lô đất đè qua đường trục lớn -> OUTPUT_PARCEL_CROSSES_TRUNK_ROAD", "OUTPUT_PARCEL_CROSSES_TRUNK_ROAD" in _codes(rep_trunk))
+    d = _copy(lo_dir, tmp, "bad-synth-slab")
+    def _inject_fake_park(gltf, binary):
+        mesh_idx = next(n["mesh"] for n in gltf["nodes"] if "mesh" in n)
+        gltf["nodes"].append({"name": "CONTEXT__park", "mesh": mesh_idx})
+        gltf["scenes"][0]["nodes"].append(len(gltf["nodes"]) - 1)
+    vb._mutate_glb(d, "context", _inject_fake_park)
+    vb._refresh_assets(d)
+    synth_cfg = copy.deepcopy(bundles["lo"][0])
+    synth_cfg["osm_context"] = {"buildings": [], "roads": [{"points_m": [[-220.0, 0.0], [220.0, 0.0]], "width_m": 8.0, "highway": "residential"}], "water": [], "park": []}
+    synth_cp = os.path.join(tmp, "cfg-synth.json")
+    _json_write(synth_cp, synth_cfg)
+    rep_synth = lint_io.lint_output(d, input_path=synth_cp)
+    r.check("mảng vuông công viên giả -> OUTPUT_CONTEXT_SYNTHETIC_SLAB", "OUTPUT_CONTEXT_SYNTHETIC_SLAB" in _codes(rep_synth))
     rep = lint_io.lint_output(os.path.join(hi_dir, "demo-highrise-bundle.zip"), fix=True)
     r.check("--fix trên .zip bị từ chối có gợi ý", any(f["agent_fix_hint"] and f["level"] == "error" for f in rep.findings))
     cfg, cp, _ = bundles["hi"]
