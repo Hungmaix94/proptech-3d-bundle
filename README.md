@@ -7,7 +7,7 @@ Bộ công cụ sinh, đóng gói và kiểm định gói 3D bất động sản
 
 ## Video Demo / Video giới thiệu
 
-- Full Web, CMS & Low-Rise Township 3D Walkthrough (1440x900, 48kHz Northern Vietnamese narration): https://pub-dd118e9f58254711a5ec2f75e6bf0530.r2.dev/test-videos/proptech3d/bundle-showcase-v14/demo-202612100402-d1c4bbd0.mp4
+- Full Web, CMS & Low-Rise Township 3D Walkthrough (1440x900, 48kHz Northern Vietnamese narration): https://pub-dd118e9f58254711a5ec2f75e6bf0530.r2.dev/test-videos/proptech3d/bundle-showcase-v15/demo-202612100753-d1c4bbd0.mp4
 
 ## Install / Cài đặt
 
@@ -42,11 +42,11 @@ Cross-platform interaction rules (internal amenity & tower click-to-fly, per-flo
 
 | Command | Purpose |
 |---|---|
-| `PROPTECH_API_BASE="https://<your-prod-api>/public" python3 scripts/fetch_project_inputs.py <slug> --out <intake_dir>` | Pull and sanitize project inputs via read-only `GET` from your Production API (never pull intake from dev/staging). |
-| `python3 scripts/generate_bundle.py <config_or_intake> --out <out_dir>` | Generate the 3-file bundle, reports and zip. |
+| `PROPTECH_API_BASE="https://<your-prod-api>/public" python3 scripts/fetch_project_inputs.py <slug> --out <intake_dir>` | Pull and sanitize project inputs via read-only `GET` from your Production API plus real OpenStreetMap v0.6 road/building context. |
+| `python3 scripts/generate_bundle.py <config_or_intake> --out <out_dir>` | Generate the 3-file bundle, reports and zip (supports polygonal `parcel_polygon_m`, rotated street strips, `site_plan.json`, and automatic setback from trunk highways). |
 | `python3 scripts/generate_bundle.py <config_or_intake> --out <out_dir> --with-preview-media` | Also emit 2D layout and amenity previews for standalone demos. |
-| `python3 scripts/lint_io.py input <config_or_intake> --strict` | Lint the input before generation (coordinates, PII, placeholders, floor geometry). |
-| `python3 scripts/lint_io.py output <out_dir_or_zip> --input <config_or_intake> --strict [--fix]` | Lint the output and check input-to-output preservation. |
+| `python3 scripts/lint_io.py input <config_or_intake> --strict` | Lint the input before generation (`INPUT_NON_PROD_SOURCE`, `INPUT_COORD_LOW_PRECISION`, PII, placeholders, floor geometry). |
+| `python3 scripts/lint_io.py output <out_dir_or_zip> --input <config_or_intake> --strict [--fix]` | Lint the output, check input-to-output preservation, and block highway-straddling parcels (`OUTPUT_PARCEL_CROSSES_TRUNK_ROAD`). |
 | `python3 scripts/lint_io.py --selfcheck` | Run the I/O linter against its own good and bad fixtures. |
 | `python3 scripts/package_cms_zip.py <out_dir>` | Re-package the flat `<slug>-bundle.zip`. |
 | `python3 scripts/validate_bundle.py <out_dir> --strict --json` | Validate a bundle directory (0 errors, 0 warnings). |

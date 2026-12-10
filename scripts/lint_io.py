@@ -72,6 +72,7 @@ HINTS = {
     "INPUT_DUPLICATE_UNIT_CODE": "Unit codes must be unique (case-insensitive, after node-name normalisation). Rename or drop the duplicate; ask the user which one is right.",
     "OUTPUT_CONTRACT_MISSING_FILE": "Re-run generate_bundle.py (or package_cms_zip.py for the zip) so the bundle holds behavior.json, project.glb, context.glb (when declared) and the reports.",
     "OUTPUT_UNIT_OVERLAP_2D": "Two UNIT__ plates on the same floor or zone overlap by more than 5% in plan. Fix the axis polygons or lot sizes in the input and regenerate.",
+    "OUTPUT_PARCEL_CROSSES_TRUNK_ROAD": "map_base.parcel_polygon_lnglat straddles across an OpenStreetMap motorway, trunk or primary highway. Rotate and offset the parcel onto the real site beside the highway (keeping origin_geo inside the entrance edge) and regenerate.",
     "OUTPUT_LABEL_ANCHOR_COLLISION": "Two label anchors or amenity positions are closer than 3 m and the labels will stack. Move one of them in the input and regenerate.",
     "OUTPUT_AXIS_FOOTPRINT_MISSING": "Every highrise building axis should declare footprint_xz_m (world XZ polygon) so floor-cut renders 0.16 grey sold-out overlays and locks raycast clicks. Regenerate with generate_bundle.py.",
     "REF_AXIS_FLOOR_MISSING": "Every key in buildings[].axes[].floor_keys must match a key in buildings[].floors[]. Fix floor_keys in the input and regenerate.",
@@ -343,15 +344,23 @@ def _derive_intake_cfg(d: str) -> tuple[dict, list[str], list[str]]:
 
 
 def load_input(path: str) -> dict:
-    """Trả {cfg, scan, issues, raw_unit_codes}; scan = các cây JSON thô cần quét PII/placeholder."""
+    """Trả {cfg, scan, issues, raw_unit_codes, osm_context}; scan = các cây JSON thô cần quét PII/placeholder."""
     if os.path.isdir(path):
         cfg, issues, raw_codes = _derive_intake_cfg(path)
+        osm_ctx = _read_json(os.path.join(path, "osm_context.json"), None)
         scan = [(fn, _read_json(os.path.join(path, fn), None)) for fn in ("project.json", "units.json", "buildings.json", "intake-manifest.json")]
-        return {"cfg": cfg, "scan": [(n, o) for n, o in scan if o is not None], "issues": issues, "raw_unit_codes": raw_codes}
+        return {
+            "cfg": cfg,
+            "scan": [(n, o) for n, o in scan if o is not None],
+            "issues": issues,
+            "raw_unit_codes": raw_codes,
+            "osm_context": osm_ctx if isinstance(osm_ctx, dict) else None,
+        }
     cfg = _read_json(path, None) if os.path.isfile(path) else None
     if not isinstance(cfg, dict):
         raise InputLoadError("%s: không phải file JSON object" % os.path.basename(path))
-    return {"cfg": cfg, "scan": [("config", cfg)], "issues": [], "raw_unit_codes": []}
+    osm_ctx = cfg.get("osm_context") if isinstance(cfg.get("osm_context"), dict) else None
+    return {"cfg": cfg, "scan": [("config", cfg)], "issues": [], "raw_unit_codes": [], "osm_context": osm_ctx}
 
 
 # ---------------------------------------------------------------------------------------------
@@ -644,14 +653,75 @@ def _fix_assets(bundle_dir: str, behavior: dict, fixes: list) -> None:
                 a[k] = v
 
 
-def _glb_nodes(bundle_dir: str, behavior: dict) -> dict:
+def _glb_analysis(bundle_dir: str, behavior: dict) -> dict:
     a = (behavior.get("assets") or {}).get("project")
     full = os.path.join(bundle_dir, a["path"]) if isinstance(a, dict) and isinstance(a.get("path"), str) else os.path.join(bundle_dir, "project.glb")
     try:
         gltf, binary, size = vb.read_glb(full)
-        return vb.analyze_glb(gltf, binary, size)["nodes"]
+        return vb.analyze_glb(gltf, binary, size)
     except (vb.GlbError, OSError, KeyError, ValueError):
         return {}
+
+
+def _glb_nodes(bundle_dir: str, behavior: dict) -> dict:
+    return _glb_analysis(bundle_dir, behavior).get("nodes") or {}
+
+
+def _convex_hull_xz(pts: list[tuple[float, float]]) -> list[tuple[float, float]]:
+    uniq = sorted({(round(x, 4), round(z, 4)) for x, z in pts})
+    if len(uniq) <= 2:
+        return uniq
+
+    def cross(o, a, b):
+        return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+
+    lower: list[tuple[float, float]] = []
+    for p in uniq:
+        while len(lower) >= 2 and cross(lower[-2], lower[-1], p) <= 1e-9:
+            lower.pop()
+        lower.append(p)
+    upper: list[tuple[float, float]] = []
+    for p in reversed(uniq):
+        while len(upper) >= 2 and cross(upper[-2], upper[-1], p) <= 1e-9:
+            upper.pop()
+        upper.append(p)
+    return lower[:-1] + upper[:-1]
+
+
+def _unit_hull_xz(pa: dict, node_name: str) -> list[tuple[float, float]] | None:
+    info = (pa.get("nodes") or {}).get(node_name)
+    gltf = pa.get("gltf")
+    binary = pa.get("binary")
+    if not info or not gltf or binary is None:
+        return None
+    idx = info["index"]
+    nodes_list = gltf.get("nodes") or []
+    parent_map = pa.get("node_parent") or {}
+    chain = []
+    cur = idx
+    while cur is not None:
+        chain.append(cur)
+        cur = parent_map.get(cur)
+    world = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]]
+    for ni in reversed(chain):
+        world = vb._mat_mul(world, vb._node_local_matrix(nodes_list[ni]))
+    mesh_idx = nodes_list[idx].get("mesh")
+    if mesh_idx is None:
+        return None
+    pts_xz: list[tuple[float, float]] = []
+    for prim in gltf["meshes"][mesh_idx].get("primitives", []):
+        pos_acc = prim.get("attributes", {}).get("POSITION")
+        if pos_acc is None:
+            continue
+        raw_pts = vb._read_positions(gltf, binary, pos_acc)
+        if not raw_pts:
+            continue
+        for x, y, z in raw_pts:
+            wx = world[0][0] * x + world[0][1] * y + world[0][2] * z + world[0][3]
+            wz = world[2][0] * x + world[2][1] * y + world[2][2] * z + world[2][3]
+            pts_xz.append((wx, wz))
+    hull = _convex_hull_xz(pts_xz)
+    return hull if len(hull) >= 3 else None
 
 
 def _fix_pick_aabb(behavior: dict, nodes: dict, fixes: list) -> None:
@@ -755,26 +825,88 @@ def _check_contract(bundle_dir: str, behavior: dict, rep: LintReport) -> None:
             rep.warn("OUTPUT_CONTRACT_MISSING_FILE", "thiếu %s (chạy generate_bundle.py / package_cms_zip.py)" % fn, fn)
 
 
-def _check_unit_overlap(behavior: dict, nodes: dict, rep: LintReport) -> None:
+def _check_unit_overlap(behavior: dict, pa: dict, rep: LintReport) -> None:
+    nodes = pa.get("nodes") or {}
     groups: dict[tuple, list] = {}
     for u in _dicts(behavior.get("units")):
-        aabb = (nodes.get(u.get("node")) or {}).get("world_aabb")
+        nname = str(u.get("node") or "")
+        aabb = (nodes.get(nname) or {}).get("world_aabb")
         if aabb:
             gk = ("b", u.get("building"), u.get("floor")) if u.get("building") else ("z", u.get("zone"))
-            groups.setdefault(gk, []).append((str(u.get("unit_code")), aabb))
+            groups.setdefault(gk, []).append((str(u.get("unit_code")), nname, aabb))
+    hull_cache: dict[str, list[tuple[float, float]] | None] = {}
+
+    def get_hull(nn: str):
+        if nn not in hull_cache:
+            hull_cache[nn] = _unit_hull_xz(pa, nn)
+        return hull_cache[nn]
+
     reported = 0
     for gk, items in groups.items():
-        items.sort(key=lambda it: it[1][0][0])
-        for i, (ca, a) in enumerate(items):
-            for cb, b in items[i + 1:]:
+        items.sort(key=lambda it: it[2][0][0])
+        for i, (ca, na, a) in enumerate(items):
+            for cb, nb_name, b in items[i + 1:]:
                 if b[0][0] >= a[1][0]:
                     break
                 dx = min(a[1][0], b[1][0]) - max(a[0][0], b[0][0])
                 dz = min(a[1][2], b[1][2]) - max(a[0][2], b[0][2])
                 denom = min((a[1][0] - a[0][0]) * (a[1][2] - a[0][2]), (b[1][0] - b[0][0]) * (b[1][2] - b[0][2]))
-                if dx > 0 and dz > 0 and denom > 1e-9 and dx * dz / denom > OVERLAP_MAX_RATIO and reported < 20:
+                if dx <= 0 or dz <= 0 or denom <= 1e-9 or dx * dz / denom <= OVERLAP_MAX_RATIO:
+                    continue
+                ha, hb = get_hull(na), get_hull(nb_name)
+                ratio = _polygon_overlap_ratio(ha, hb) if (ha and hb and _area(ha) > 1e-6 and _area(hb) > 1e-6) else (dx * dz / denom)
+                if ratio > OVERLAP_MAX_RATIO and reported < 20:
                     reported += 1
-                    rep.error("OUTPUT_UNIT_OVERLAP_2D", "UNIT__ %s và %s (cùng %s) đè nhau %.0f%% diện tích mặt bằng" % (ca, cb, gk[2] if gk[0] == "b" else gk[1], dx * dz / denom * 100), "$.units")
+                    rep.error("OUTPUT_UNIT_OVERLAP_2D", "UNIT__ %s và %s (cùng %s) đè nhau %.0f%% diện tích mặt bằng" % (ca, cb, gk[2] if gk[0] == "b" else gk[1], ratio * 100), "$.units")
+
+
+def _pt_seg_dist_xz(px: float, pz: float, x0: float, z0: float, x1: float, z1: float) -> float:
+    dx, dz = x1 - x0, z1 - z0
+    l2 = dx * dx + dz * dz
+    if l2 <= 1e-9:
+        return math.hypot(px - x0, pz - z0)
+    t = max(0.0, min(1.0, ((px - x0) * dx + (pz - z0) * dz) / l2))
+    return math.hypot(px - (x0 + t * dx), pz - (z0 + t * dz))
+
+
+def _dist_to_poly_boundary(pt: tuple[float, float], poly: list[tuple[float, float]]) -> float:
+    n = len(poly)
+    return min(_pt_seg_dist_xz(pt[0], pt[1], poly[i][0], poly[i][1], poly[(i + 1) % n][0], poly[(i + 1) % n][1]) for i in range(n))
+
+
+def _check_trunk_road_crossing(behavior: dict, osm_ctx: dict | None, rep: LintReport) -> None:
+    if not isinstance(osm_ctx, dict):
+        return
+    origin = behavior.get("origin_geo") if isinstance(behavior.get("origin_geo"), dict) else None
+    poly_ll = (behavior.get("map_base") or {}).get("parcel_polygon_lnglat") if isinstance(behavior.get("map_base"), dict) else None
+    if not origin or not isinstance(poly_ll, list) or len(poly_ll) < 3:
+        return
+    if _num(origin.get("lat")) is None or _num(origin.get("lng")) is None:
+        return
+    parcel_xz = [vb.lnglat_to_xz(float(p[0]), float(p[1]), origin) for p in poly_ll if isinstance(p, (list, tuple)) and len(p) >= 2]
+    if len(parcel_xz) < 3:
+        return
+    for r in _dicts(osm_ctx.get("roads")):
+        hw = str(r.get("highway") or "")
+        if hw not in ("motorway", "trunk", "primary"):
+            continue
+        pts = r.get("points_m") or []
+        rname = str(r.get("name") or hw)
+        for i in range(len(pts) - 1):
+            x0, z0 = float(pts[i][0]), float(pts[i][1])
+            x1, z1 = float(pts[i + 1][0]), float(pts[i + 1][1])
+            slen = math.hypot(x1 - x0, z1 - z0)
+            steps = max(2, int(math.ceil(slen / 4.0)))
+            for s_i in range(steps + 1):
+                t = s_i / float(steps)
+                pt = (x0 + t * (x1 - x0), z0 + t * (z1 - z0))
+                if vb.point_in_polygon(pt, parcel_xz) and _dist_to_poly_boundary(pt, parcel_xz) > 9.0:
+                    rep.error(
+                        "OUTPUT_PARCEL_CROSSES_TRUNK_ROAD",
+                        "map_base.parcel_polygon_lnglat đè qua trục đường lớn %r (highway=%s) tại (%.1fm, %.1fm)" % (rname, hw, pt[0], pt[1]),
+                        "$.map_base.parcel_polygon_lnglat",
+                    )
+                    return
 
 
 def _check_label_collision(behavior: dict, rep: LintReport) -> None:
@@ -855,12 +987,14 @@ def _check_axis_footprints(behavior: dict, rep: LintReport) -> None:
 
 
 def _deep_checks(bundle_dir: str, behavior: dict, rep: LintReport, input_path: str | None) -> None:
-    _check_unit_overlap(behavior, _glb_nodes(bundle_dir, behavior), rep)
+    _check_unit_overlap(behavior, _glb_analysis(bundle_dir, behavior), rep)
     _check_label_collision(behavior, rep)
     _check_axis_footprints(behavior, rep)
     if input_path:
         try:
-            check_io(load_input(input_path)["cfg"], behavior, rep)
+            loaded = load_input(input_path)
+            check_io(loaded["cfg"], behavior, rep)
+            _check_trunk_road_crossing(behavior, loaded.get("osm_context"), rep)
         except InputLoadError as exc:
             rep.error("INPUT_JSON_PARSE", "không đọc được --input: %s" % exc)
 

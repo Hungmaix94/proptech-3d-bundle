@@ -10,9 +10,9 @@ Collect real inputs exclusively via read-only `GET` requests against the **autho
    - `GET /projects/{slug}/units/?page=N&page_size=500`
    - `GET /projects/{slug}/buildings/` and `GET /buildings/{id}/floor-axis-matrix/`
    - `GET /projects/{slug}/map/`
-3. **OSM Overpass**: bbox around `origin_geo` (`--osm-radius-m 1200`), automatically filtered so no context building falls inside `parcel_polygon_lnglat`.
+3. **OSM Map v0.6 & Overpass fallback**: fast bbox query against `api.openstreetmap.org/api/0.6/map.json` (falling back to Overpass `--osm-radius-m 1200`), tagging `highway` classification (`trunk`, `primary`, `secondary`, `residential`) and filtering out context buildings/internal streets inside `parcel_polygon_lnglat`.
 
-`lint_io.py input` enforces `INPUT_NON_PROD_SOURCE` (rejecting dev/staging/localhost/preview intake URLs) and `INPUT_COORD_LOW_PRECISION` (rejecting `origin_geo` rounded to `<= 2` decimal places).
+`lint_io.py input` enforces `INPUT_NON_PROD_SOURCE` (rejecting dev/staging/localhost/preview intake URLs) and `INPUT_COORD_LOW_PRECISION` (rejecting `origin_geo` rounded to `<= 2` decimal places). `lint_io.py output` enforces `OUTPUT_PARCEL_CROSSES_TRUNK_ROAD` so generated parcels never straddle across OpenStreetMap `motorway`/`trunk`/`primary` highways.
 
 Run:
 ```bash
@@ -33,8 +33,8 @@ Outputs (written atomically via `.tmp` + `os.replace`): `project.json`, `units.j
 
 ## 3. Georeference & Overlay Audit
 
-- Match scale from real lot areas / CAD dimensions; verify centroid drift `<= 2.0m`, 2D polygon IoU `>= 0.85`, and area error `<= 5%` against `land_area` / manifest.
-- Crop `DECOR__ground` cleanly along the parcel boundary (`< 2%` white pixels in 8px border) and ensure `map_base.ground_corners_lnglat` matches `DECOR__ground` within `0.5m`.
+- Match scale and street azimuth from real lot areas, CAD masterplans (`site_plan.json` in `<intake_dir>`), or automatic OSM frontage alignment (`parcel_polygon_m` + rotated `ZONE__*` / `UNIT__*` strips); verify centroid drift `<= 2.0m`, 2D polygon IoU `>= 0.85`, and zero overlap with adjacent `trunk`/`primary` highways (`OUTPUT_PARCEL_CROSSES_TRUNK_ROAD`).
+- Extrude `DECOR__ground` cleanly along `parcel_polygon_m` (`< 2%` white pixels in 8px border) and ensure `map_base.ground_corners_lnglat` matches `DECOR__ground` within `0.5m`.
 
 ## 4. Generating & Packaging `<slug>-bundle.zip` for your CMS
 

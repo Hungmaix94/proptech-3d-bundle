@@ -262,3 +262,34 @@ class TestGenerateAndPackage(unittest.TestCase):
 
         rep = lint_io.lint_output(out, input_path=cfg_path, strict=True)
         self.assertTrue(rep.ok(strict=True), rep.findings)
+
+    def test_07_lowrise_intake_auto_rotates_and_sets_back_from_trunk_highway(self):
+        import lint_io
+
+        intake = os.path.join(self.tmp, "intake-trunk")
+        os.makedirs(intake, exist_ok=True)
+        with open(os.path.join(intake, "project.json"), "w", encoding="utf-8") as fh:
+            json.dump({"slug": "highway-west-township", "display_name": "Highway West", "latitude": 21.429572, "longitude": 105.866108, "project_type": "low_rise"}, fh)
+        with open(os.path.join(intake, "units.json"), "w", encoding="utf-8") as fh:
+            json.dump([
+                {"unit_code": f"LK01-0{i}", "canonical_key": f"LK010{i}", "kind": "townhouse", "zone": "LK01"}
+                for i in range(1, 7)
+            ] + [
+                {"unit_code": f"LK02-0{i}", "canonical_key": f"LK020{i}", "kind": "shophouse", "zone": "LK02"}
+                for i in range(1, 7)
+            ], fh)
+        with open(os.path.join(intake, "osm_context.json"), "w", encoding="utf-8") as fh:
+            json.dump({
+                "buildings": [],
+                "roads": [{"points_m": [[-34.0, -147.0], [67.0, 158.0]], "width_m": 13.0, "highway": "trunk", "name": "Highway 3"}],
+                "water": [],
+                "park": [],
+            }, fh)
+        with open(os.path.join(intake, "intake-manifest.json"), "w", encoding="utf-8") as fh:
+            json.dump({"slug": "highway-west-township", "typology": "lowrise", "origin_geo": {"lat": 21.429572, "lng": 105.866108}}, fh)
+
+        out = os.path.join(self.tmp, "out-trunk")
+        res = generate_bundle.generate_from_config(intake, out)
+        self.assertTrue(res["ok"], res["validation_report"])
+        rep = lint_io.lint_output(out, input_path=intake, strict=True)
+        self.assertTrue(rep.ok(strict=True), rep.findings)

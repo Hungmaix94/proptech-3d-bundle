@@ -28,6 +28,7 @@ import urllib.parse
 import urllib.request
 
 DEFAULT_API_BASE = os.environ.get("PROPTECH_API_BASE", "https://api.example.com/public")
+DEFAULT_OSM_API_MAP_URL = "https://api.openstreetmap.org/api/0.6/map.json"
 DEFAULT_OVERPASS_URLS = (
     "https://lz4.overpass-api.de/api/interpreter",
     "https://overpass.kumi.systems/api/interpreter",
@@ -294,20 +295,43 @@ def _ll_to_xz(lat: float, lng: float, lat0: float, lng0: float) -> list[float]:
 
 
 def convert_osm_elements(elements: list[dict], lat0: float, lng0: float) -> dict:
+    node_map: dict[int, tuple[float, float]] = {}
+    for el in elements:
+        if isinstance(el, dict) and el.get("type") == "node" and "id" in el and "lat" in el and "lon" in el:
+            node_map[int(el["id"])] = (float(el["lat"]), float(el["lon"]))
+
     buildings, roads, water, parks = [], [], [], []
     for el in elements:
+        if not isinstance(el, dict):
+            continue
         tags = el.get("tags") or {}
-        geom = el.get("geometry") or []
-        pts = [_ll_to_xz(float(g["lat"]), float(g["lon"]), lat0, lng0) for g in geom if "lat" in g and "lon" in g]
+        if not tags:
+            continue
+        geom = el.get("geometry")
+        if geom:
+            pts = [_ll_to_xz(float(g["lat"]), float(g["lon"]), lat0, lng0) for g in geom if "lat" in g and "lon" in g]
+        elif el.get("nodes"):
+            pts = [_ll_to_xz(node_map[int(nid)][0], node_map[int(nid)][1], lat0, lng0) for nid in el["nodes"] if int(nid) in node_map]
+        else:
+            pts = []
         if len(pts) < 2:
             continue
         if tags.get("building"):
             levels = tags.get("building:levels")
-            h = float(tags.get("height") or (float(levels) * 3.2 if levels else 12.0))
+            try:
+                h_tokens = str(tags.get("height") or "").split()
+                h = float(h_tokens[0]) if h_tokens else (float(levels) * 3.2 if levels else 12.0)
+            except ValueError:
+                h = 12.0
             if len(pts) >= 3:
                 buildings.append({"polygon_m": pts, "height_m": h})
         elif tags.get("highway"):
-            roads.append({"points_m": pts, "width_m": 10.0 if tags.get("highway") in ("primary", "secondary", "trunk") else 6.0})
+            hw = str(tags.get("highway"))
+            width_m = 13.0 if hw in ("motorway", "trunk") else (10.0 if hw in ("primary", "secondary") else (8.0 if hw in ("tertiary", "residential") else 6.0))
+            r_entry: dict = {"points_m": pts, "width_m": width_m, "highway": hw}
+            if tags.get("name"):
+                r_entry["name"] = str(tags["name"])
+            roads.append(r_entry)
         elif tags.get("natural") == "water" or tags.get("waterway"):
             xs, zs = [p[0] for p in pts], [p[1] for p in pts]
             water.append({"center_m": [(min(xs) + max(xs)) / 2, (min(zs) + max(zs)) / 2], "size_m": [max(8.0, max(xs) - min(xs)), max(8.0, max(zs) - min(zs))]})
@@ -315,6 +339,26 @@ def convert_osm_elements(elements: list[dict], lat0: float, lng0: float) -> dict
             xs, zs = [p[0] for p in pts], [p[1] for p in pts]
             parks.append({"center_m": [(min(xs) + max(xs)) / 2, (min(zs) + max(zs)) / 2], "size_m": [max(8.0, max(xs) - min(xs)), max(8.0, max(zs) - min(zs))]})
     return {"buildings": buildings, "roads": roads, "water": water, "park": parks}
+
+
+def fetch_osm_api_bbox(lat: float, lng: float, radius_m: float = 550.0, endpoint: str = DEFAULT_OSM_API_MAP_URL) -> dict:
+    eff_r = min(max(150.0, float(radius_m)), 750.0)
+    dlat = eff_r / 110574.0
+    dlng = eff_r / (111320.0 * max(0.2, math.cos(math.radians(lat))))
+    bbox = f"{lng - dlng:.6f},{lat - dlat:.6f},{lng + dlng:.6f},{lat + dlat:.6f}"
+    url = f"{endpoint}?bbox={bbox}"
+    orig_getaddrinfo = socket.getaddrinfo
+    socket.getaddrinfo = lambda host, port, family=0, *a, **k: orig_getaddrinfo(host, port, socket.AF_INET, *a, **k)
+    try:
+        req = urllib.request.Request(
+            url,
+            headers={"User-Agent": "proptech-3d-bundle/1.5", "Accept": "application/json"},
+        )
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            raw = json.load(resp)
+        return convert_osm_elements(raw.get("elements") or [], lat, lng)
+    finally:
+        socket.getaddrinfo = orig_getaddrinfo
 
 
 def fetch_osm_overpass(lat: float, lng: float, radius_m: float = 1200.0) -> dict:
@@ -334,7 +378,11 @@ def fetch_osm_overpass(lat: float, lng: float, radius_m: float = 1200.0) -> dict
         last_err: Exception | None = None
         for endpoint in DEFAULT_OVERPASS_URLS:
             try:
-                req = urllib.request.Request(endpoint, data=data, headers={"User-Agent": "proptech-3d-bundle/1.4"})
+                req = urllib.request.Request(
+                    endpoint,
+                    data=data,
+                    headers={"User-Agent": "proptech-3d-bundle/1.5", "Accept": "application/json"},
+                )
                 with urllib.request.urlopen(req, timeout=15) as resp:
                     raw = json.load(resp)
                 return convert_osm_elements(raw.get("elements") or [], lat, lng)
@@ -345,6 +393,16 @@ def fetch_osm_overpass(lat: float, lng: float, radius_m: float = 1200.0) -> dict
         return {"buildings": [], "roads": [], "water": [], "park": []}
     finally:
         socket.getaddrinfo = orig_getaddrinfo
+
+
+def fetch_osm_context(lat: float, lng: float, radius_m: float = 1200.0) -> dict:
+    try:
+        ctx = fetch_osm_api_bbox(lat, lng, radius_m=min(radius_m, 650.0))
+        if ctx.get("roads") or ctx.get("buildings"):
+            return ctx
+    except Exception:
+        pass
+    return fetch_osm_overpass(lat, lng, radius_m=radius_m)
 
 
 def _load_mcp_dir(mcp_dir: str) -> dict:
@@ -434,7 +492,7 @@ def run_intake(
         osm_context = osm_raw
     elif has_coords and lat is not None and lng is not None and not skip_osm:
         try:
-            osm_context = fetch_osm_overpass(lat, lng, radius_m=osm_radius_m)
+            osm_context = fetch_osm_context(lat, lng, radius_m=osm_radius_m)
         except Exception:
             osm_context = {"buildings": [], "roads": [], "water": [], "park": []}
     else:

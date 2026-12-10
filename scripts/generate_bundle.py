@@ -231,19 +231,47 @@ def _offset_polygon_outward(poly: list[tuple[float, float]], offset_m: float) ->
     return out
 
 
-def _boxes_aabb(boxes: list[tuple[float, float, float, float, float, float]]) -> list[list[float]] | None:
+def _boxes_aabb(boxes: list[tuple]) -> list[list[float]] | None:
     if not boxes:
         return None
-    min_x = min(cx - sx / 2.0 for cx, cy, cz, sx, sy, sz in boxes)
-    min_y = min(cy - sy / 2.0 for cx, cy, cz, sx, sy, sz in boxes)
-    min_z = min(cz - sz / 2.0 for cx, cy, cz, sx, sy, sz in boxes)
-    max_x = max(cx + sx / 2.0 for cx, cy, cz, sx, sy, sz in boxes)
-    max_y = max(cy + sy / 2.0 for cx, cy, cz, sx, sy, sz in boxes)
-    max_z = max(cz + sz / 2.0 for cx, cy, cz, sx, sy, sz in boxes)
+    min_x = min_y = min_z = float("inf")
+    max_x = max_y = max_z = float("-inf")
+    for b in boxes:
+        cx, cy, cz, sx, sy, sz = float(b[0]), float(b[1]), float(b[2]), float(b[3]), float(b[4]), float(b[5])
+        yaw_deg = float(b[6]) if len(b) >= 7 else 0.0
+        if abs(yaw_deg) > 1e-6:
+            rad = math.radians(yaw_deg)
+            c, s = abs(math.cos(rad)), abs(math.sin(rad))
+            hx = (sx * c + sz * s) / 2.0
+            hz = (sx * s + sz * c) / 2.0
+        else:
+            hx, hz = sx / 2.0, sz / 2.0
+        hy = sy / 2.0
+        min_x = min(min_x, cx - hx)
+        max_x = max(max_x, cx + hx)
+        min_y = min(min_y, cy - hy)
+        max_y = max(max_y, cy + hy)
+        min_z = min(min_z, cz - hz)
+        max_z = max(max_z, cz + hz)
     return [
         [round(min_x, 3), round(min_y, 3), round(min_z, 3)],
         [round(max_x, 3), round(max_y, 3), round(max_z, 3)],
     ]
+
+
+def _rot_xz(lx: float, lz: float, yaw_deg: float) -> tuple[float, float]:
+    if abs(yaw_deg) <= 1e-6:
+        return lx, lz
+    rad = math.radians(yaw_deg)
+    c, s = math.cos(rad), math.sin(rad)
+    return lx * c - lz * s, lx * s + lz * c
+
+
+def _road_segment_to_box(x0: float, z0: float, x1: float, z1: float, width_m: float, y: float = 0.02, h: float = 0.04) -> tuple[float, float, float, float, float, float, float]:
+    dx, dz = float(x1) - float(x0), float(z1) - float(z0)
+    seg_len = math.hypot(dx, dz)
+    yaw_deg = math.degrees(math.atan2(dz, dx)) if seg_len > 1e-6 else 0.0
+    return ((x0 + x1) / 2.0, y, (z0 + z1) / 2.0, max(0.5, seg_len), h, float(width_m), yaw_deg)
 
 
 class RichGlbBuilder(vb.GlbBuilder):
@@ -306,7 +334,7 @@ class RichGlbBuilder(vb.GlbBuilder):
 
     def boxes_to_mesh_data(
         self,
-        boxes: list[tuple[float, float, float, float, float, float]],
+        boxes: list[tuple],
         uv_scale: tuple[float, float] = (1.0, 1.0),
         top_uv_bounds: tuple[float, float, float, float] | None = None,
     ) -> tuple[list, list, list, list]:
@@ -319,18 +347,29 @@ class RichGlbBuilder(vb.GlbBuilder):
             ((0, 1, 0), [(0, 1, 1), (1, 1, 1), (1, 1, 0), (0, 1, 0)]),
             ((0, -1, 0), [(0, 0, 0), (1, 0, 0), (1, 0, 1), (0, 0, 1)]),
         ]
-        for cx, cy, cz, sx, sy, sz in boxes:
-            x0, x1 = cx - sx / 2.0, cx + sx / 2.0
-            y0, y1 = cy - sy / 2.0, cy + sy / 2.0
-            z0, z1 = cz - sz / 2.0, cz + sz / 2.0
+        for box in boxes:
+            cx, cy, cz, sx, sy, sz = float(box[0]), float(box[1]), float(box[2]), float(box[3]), float(box[4]), float(box[5])
+            yaw_deg = float(box[6]) if len(box) >= 7 else 0.0
+            has_rot = abs(yaw_deg) > 1e-6
+            c = math.cos(math.radians(yaw_deg)) if has_rot else 1.0
+            s = math.sin(math.radians(yaw_deg)) if has_rot else 0.0
+            hx, hy, hz = sx / 2.0, sy / 2.0, sz / 2.0
             for nrm, corners in face_defs:
                 base = len(positions)
+                rnrm = (nrm[0] * c - nrm[2] * s, float(nrm[1]), nrm[0] * s + nrm[2] * c) if has_rot else nrm
                 for ix, iy, iz in corners:
-                    px = x1 if ix else x0
-                    py = y1 if iy else y0
-                    pz = z1 if iz else z0
+                    lx = hx if ix else -hx
+                    ly = hy if iy else -hy
+                    lz = hz if iz else -hz
+                    if has_rot:
+                        px = cx + lx * c - lz * s
+                        pz = cz + lx * s + lz * c
+                    else:
+                        px = cx + lx
+                        pz = cz + lz
+                    py = cy + ly
                     positions.append((px, py, pz))
-                    normals.append(nrm)
+                    normals.append(rnrm)
                     if nrm == (0, 1, 0) and top_uv_bounds is not None:
                         bx0, bz0, bw, bd = top_uv_bounds
                         uvs.append(((px - bx0) / max(1e-6, bw), (pz - bz0) / max(1e-6, bd)))
@@ -553,40 +592,48 @@ class RichGlbBuilder(vb.GlbBuilder):
         return idx
 
 
-def _build_amenity_boxes_for_item(a: dict) -> list[tuple[float, float, float, float, float, float]]:
-    boxes: list[tuple[float, float, float, float, float, float]] = []
+def _build_amenity_boxes_for_item(a: dict) -> list[tuple]:
+    raw_boxes: list[tuple[float, float, float, float, float, float]] = []
     px, py, pz = a.get("position_m", [0.0, 0.0, 0.0])
     w, d, h = a.get("size_m", [18.0, 12.0, 3.0])
+    yaw_deg = float(a.get("yaw_deg", 0.0))
     kind = a.get("kind", "park-plaza")
     # Lớp 1: Đế / vỉa bao
-    boxes.append((px, py + 0.05, pz, w, 0.10, d))
+    raw_boxes.append((0.0, 0.05, 0.0, w, 0.10, d))
     if kind == "school-campus":
-        boxes.append((px, py + h / 2, pz - d * 0.30, w * 0.86, h, d * 0.28))
-        boxes.append((px - w * 0.32, py + h * 0.44, pz + d * 0.08, w * 0.22, h * 0.88, d * 0.52))
-        boxes.append((px + w * 0.32, py + h * 0.44, pz + d * 0.08, w * 0.22, h * 0.88, d * 0.52))
-        boxes.append((px, py + h * 0.42, pz + d * 0.14, 0.18, h * 0.85, 0.18))
+        raw_boxes.append((0.0, h / 2, -d * 0.30, w * 0.86, h, d * 0.28))
+        raw_boxes.append((-w * 0.32, h * 0.44, d * 0.08, w * 0.22, h * 0.88, d * 0.52))
+        raw_boxes.append((w * 0.32, h * 0.44, d * 0.08, w * 0.22, h * 0.88, d * 0.52))
+        raw_boxes.append((0.0, h * 0.42, d * 0.14, 0.18, h * 0.85, 0.18))
     elif kind == "resort-pool":
-        boxes.append((px, py + 0.22, pz, w * 0.78, 0.28, d * 0.68))
-        boxes.append((px - w * 0.42, py + 0.28, pz, w * 0.14, 0.36, d * 0.86))
-        boxes.append((px + w * 0.38, py + 1.50, pz, w * 0.22, 2.8, d * 0.45))
+        raw_boxes.append((0.0, 0.22, 0.0, w * 0.78, 0.28, d * 0.68))
+        raw_boxes.append((-w * 0.42, 0.28, 0.0, w * 0.14, 0.36, d * 0.86))
+        raw_boxes.append((w * 0.38, 1.50, 0.0, w * 0.22, 2.8, d * 0.45))
     elif kind == "sport-courts":
-        boxes.append((px, py + 0.14, pz, w * 0.82, 0.08, d * 0.78))
-        boxes.append((px, py + 0.55, pz, w * 0.80, 0.90, 0.12))
+        raw_boxes.append((0.0, 0.14, 0.0, w * 0.82, 0.08, d * 0.78))
+        raw_boxes.append((0.0, 0.55, 0.0, w * 0.80, 0.90, 0.12))
         for sx_m in (-1, 1):
             for sz_m in (-1, 1):
-                boxes.append((px + sx_m * w * 0.44, py + 4.5, pz + sz_m * d * 0.42, 0.25, 9.0, 0.25))
+                raw_boxes.append((sx_m * w * 0.44, 4.5, sz_m * d * 0.42, 0.25, 9.0, 0.25))
     elif kind == "kids-playground":
-        boxes.append((px, py + 0.12, pz, w * 0.72, 0.10, d * 0.72))
-        boxes.append((px - w * 0.12, py + 1.9, pz, 2.4, 3.8, 2.4))
-        boxes.append((px + w * 0.18, py + 1.3, pz, 4.2, 2.6, 0.4))
-        boxes.append((px, py + 4.2, pz, w * 0.45, 0.12, d * 0.40))
+        raw_boxes.append((0.0, 0.12, 0.0, w * 0.72, 0.10, d * 0.72))
+        raw_boxes.append((-w * 0.12, 1.9, 0.0, 2.4, 3.8, 2.4))
+        raw_boxes.append((w * 0.18, 1.3, 0.0, 4.2, 2.6, 0.4))
+        raw_boxes.append((0.0, 4.2, 0.0, w * 0.45, 0.12, d * 0.40))
     else:  # park-plaza / lobby / clubhouse / dome / other
-        boxes.append((px, py + 0.25, pz, w * 0.42, 0.35, d * 0.42))
-        boxes.append((px, py + 2.2, pz, 4.5, 0.25, 4.5))
+        raw_boxes.append((0.0, 0.25, 0.0, w * 0.42, 0.35, d * 0.42))
+        raw_boxes.append((0.0, 2.2, 0.0, 4.5, 0.25, 4.5))
         for sx_m in (-1, 1):
             for sz_m in (-1, 1):
-                boxes.append((px + sx_m * 1.9, py + 1.1, pz + sz_m * 1.9, 0.22, 2.2, 0.22))
-    return boxes
+                raw_boxes.append((sx_m * 1.9, 1.1, sz_m * 1.9, 0.22, 2.2, 0.22))
+    out: list[tuple] = []
+    for dx, dy, dz, sx, sy, sz in raw_boxes:
+        rx, rz = _rot_xz(dx, dz, yaw_deg)
+        if abs(yaw_deg) > 1e-6:
+            out.append((px + rx, py + dy, pz + rz, sx, sy, sz, yaw_deg))
+        else:
+            out.append((px + rx, py + dy, pz + rz, sx, sy, sz))
+    return out
 
 
 def _build_amenity_boxes(amenities: list[dict]) -> list[tuple[float, float, float, float, float, float]]:
@@ -663,25 +710,42 @@ def _default_behavior_skeleton(cfg: dict, with_preview_media: bool = False) -> d
     meta_kind = cfg.get("meta_kind", "production")
     bounds = cfg.get("bounds_m") or {"min_x": -160.0, "max_x": 160.0, "min_z": -140.0, "max_z": 140.0}
     lat, lng = float(origin["lat"]), float(origin["lng"])
-    parcel = cfg.get("parcel_polygon_lnglat") or [
-        xz_to_lnglat(bounds["min_x"] * 0.75, bounds["max_z"] * 0.75, origin),
-        xz_to_lnglat(bounds["max_x"] * 0.75, bounds["max_z"] * 0.75, origin),
-        xz_to_lnglat(bounds["max_x"] * 0.75, bounds["min_z"] * 0.75, origin),
-        xz_to_lnglat(bounds["min_x"] * 0.75, bounds["min_z"] * 0.75, origin),
-    ]
-    # Đảm bảo thứ tự NW, NE, SE, SW khớp corners_m
+    parcel_poly_m = cfg.get("parcel_polygon_m")
+    if isinstance(parcel_poly_m, list) and len(parcel_poly_m) >= 3:
+        p_xs = [float(p[0]) for p in parcel_poly_m]
+        p_zs = [float(p[1]) for p in parcel_poly_m]
+        parcel = cfg.get("parcel_polygon_lnglat") or [xz_to_lnglat(float(p[0]), float(p[1]), origin) for p in parcel_poly_m]
+        g_min_x, g_max_x = min(p_xs), max(p_xs)
+        g_min_z, g_max_z = min(p_zs), max(p_zs)
+        default_cam_cx = round(sum(p_xs) / len(p_xs), 2)
+        default_cam_cz = round(sum(p_zs) / len(p_zs), 2)
+    else:
+        parcel = cfg.get("parcel_polygon_lnglat") or [
+            xz_to_lnglat(bounds["min_x"] * 0.75, bounds["max_z"] * 0.75, origin),
+            xz_to_lnglat(bounds["max_x"] * 0.75, bounds["max_z"] * 0.75, origin),
+            xz_to_lnglat(bounds["max_x"] * 0.75, bounds["min_z"] * 0.75, origin),
+            xz_to_lnglat(bounds["min_x"] * 0.75, bounds["min_z"] * 0.75, origin),
+        ]
+        g_min_x, g_max_x = float(bounds["min_x"]), float(bounds["max_x"])
+        g_min_z, g_max_z = float(bounds["min_z"]), float(bounds["max_z"])
+        default_cam_cx, default_cam_cz = 0.0, 0.0
+    cam_center = cfg.get("camera_center_m") or [default_cam_cx, default_cam_cz]
+    pcx, pcz = round(float(cam_center[0]), 2), round(float(cam_center[1]), 2)
+    # Đảm bảo thứ tự NW, NE, SE, SW khớp corners_m của DECOR__ground
     ground_corners = [
-        xz_to_lnglat(bounds["min_x"], bounds["min_z"], origin),
-        xz_to_lnglat(bounds["max_x"], bounds["min_z"], origin),
-        xz_to_lnglat(bounds["max_x"], bounds["max_z"], origin),
-        xz_to_lnglat(bounds["min_x"], bounds["max_z"], origin),
+        xz_to_lnglat(g_min_x, g_min_z, origin),
+        xz_to_lnglat(g_max_x, g_min_z, origin),
+        xz_to_lnglat(g_max_x, g_max_z, origin),
+        xz_to_lnglat(g_min_x, g_max_z, origin),
     ]
     has_ctx = cfg.get("include_context", True)
-    span_cfg = max(float(bounds["max_x"]) - float(bounds["min_x"]), float(bounds["max_z"]) - float(bounds["min_z"]))
+    span_cfg = max(g_max_x - g_min_x, g_max_z - g_min_z, 220.0)
     cam_y = max(170.0, round(span_cfg * 0.52, 1))
     cam_z = max(250.0, round(span_cfg * 0.72, 1))
-    max_dist_m = max(1800, int(round(span_cfg * 5.0)))
+    cam_off = cfg.get("camera_initial_offset_m") or [0.0, cam_y, cam_z]
+    max_dist_m = max(1800, int(round(max(float(bounds["max_x"]) - float(bounds["min_x"]), float(bounds["max_z"]) - float(bounds["min_z"])) * 5.0)))
     collapse_dist_m = max(1400, int(round(span_cfg * 3.8)))
+    map_cam_ll = xz_to_lnglat(pcx, pcz, origin)
     behavior = {
         "schema_version": "1.1",
         "project_ref": {
@@ -700,7 +764,7 @@ def _default_behavior_skeleton(cfg: dict, with_preview_media: bool = False) -> d
             "ground": {"map": None, "satellite": None},
         },
         "camera": {
-            "initial": _make_camera_pose([0.0, cam_y, cam_z], [0.0, 0.0, 0.0], fov_deg=45.0, duration_ms=0),
+            "initial": _make_camera_pose([pcx + float(cam_off[0]), float(cam_off[1]), pcz + float(cam_off[2])], [pcx, 0.0, pcz], fov_deg=45.0, duration_ms=0),
             "constraints": {
                 "min_pitch_deg": 10,
                 "max_pitch_deg": 80,
@@ -709,9 +773,9 @@ def _default_behavior_skeleton(cfg: dict, with_preview_media: bool = False) -> d
                 "bounds_m": bounds,
             },
             "north_bearing_deg": 0,
-            "auto_rotate": {"enabled_default": False, "deg_per_s": 4, "center_m": [0.0, 20.0, 0.0]},
+            "auto_rotate": {"enabled_default": False, "deg_per_s": 4, "center_m": [pcx, 20.0, pcz]},
             "collapse_distance_m": collapse_dist_m,
-            "collapse_pin_m": [0.0, 40.0, 0.0],
+            "collapse_pin_m": [pcx, 40.0, pcz],
             "mode_2d_pitch_deg": 0,
         },
         "typology": typology,
@@ -728,11 +792,11 @@ def _default_behavior_skeleton(cfg: dict, with_preview_media: bool = False) -> d
             "sun_arc": {"enabled_default": True, "hour_marks": [6, 9, 12, 15, 18]},
         },
         "amenities": {
-            "camera": _make_camera_pose([0.0, 140.0, 140.0], [0.0, 0.0, 0.0], fov_deg=45.0, duration_ms=900),
+            "camera": _make_camera_pose([pcx, 140.0, pcz + 140.0], [pcx, 0.0, pcz], fov_deg=45.0, duration_ms=900),
             "items": [],
         },
         "connectivity": {
-            "camera": _make_camera_pose([0.0, 320.0, 320.0], [0.0, 0.0, 0.0], fov_deg=50.0, duration_ms=900),
+            "camera": _make_camera_pose([pcx, 320.0, pcz + 320.0], [pcx, 0.0, pcz], fov_deg=50.0, duration_ms=900),
             "rings_km": [1, 3, 5, 10],
             "groups": cfg.get("connectivity_groups") or [
                 {
@@ -763,7 +827,12 @@ def _default_behavior_skeleton(cfg: dict, with_preview_media: bool = False) -> d
             "style_url": "https://tiles.openfreemap.org/styles/liberty",
             "parcel_polygon_lnglat": parcel,
             "ground_corners_lnglat": ground_corners,
-            "map_camera": {"center_lnglat": [lng, lat], "zoom": 16.4, "pitch": 60, "bearing": -20},
+            "map_camera": {
+                "center_lnglat": map_cam_ll,
+                "zoom": float(cfg.get("map_zoom", 16.4)),
+                "pitch": 60,
+                "bearing": float(cfg.get("map_bearing", -20)),
+            },
         },
         "meta": {
             "generated_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
@@ -1003,12 +1072,40 @@ def _build_project_from_behavior(behavior: dict, out_dir: str, cfg: dict | None 
     gd = bounds["max_z"] - bounds["min_z"]
     gcx = (bounds["min_x"] + bounds["max_x"]) / 2.0
     gcz = (bounds["min_z"] + bounds["max_z"]) / 2.0
-    gb.node_boxes_uv("DECOR__ground", [(gcx, -0.1, gcz, gw, 0.2, gd)], m_ground)
-    road_boxes = cfg.get("road_boxes_m") if isinstance(cfg, dict) and isinstance(cfg.get("road_boxes_m"), list) and cfg.get("road_boxes_m") else [
-        (0.0, 0.02, 0.0, gw * 0.85, 0.04, 8.0),
-        (0.0, 0.02, 0.0, 8.0, 0.04, gd * 0.85),
-    ]
-    gb.node_boxes_uv("DECOR__internal_road", [tuple(float(v) for v in rb) for rb in road_boxes], m_road)
+    parcel_poly_m = cfg.get("parcel_polygon_m") if isinstance(cfg, dict) else None
+    if isinstance(parcel_poly_m, list) and len(parcel_poly_m) >= 3:
+        gpoly = [(float(p[0]), float(p[1])) for p in parcel_poly_m]
+        gb.node_raw_multi_prim(
+            "DECOR__ground",
+            [(gb.polygon_prism_to_mesh_data(gpoly, -0.18, -0.02, uv_scale=(4.0, 4.0)), m_ground)],
+        )
+    else:
+        gb.node_boxes_uv("DECOR__ground", [(gcx, -0.1, gcz, gw, 0.2, gd)], m_ground)
+
+    road_boxes: list[tuple] = []
+    if isinstance(cfg, dict) and isinstance(cfg.get("road_segments_m"), list):
+        for seg in cfg["road_segments_m"]:
+            if isinstance(seg, dict):
+                pts = seg.get("points_m") or []
+                rw = float(seg.get("width_m", 8.5))
+                for i in range(len(pts) - 1):
+                    road_boxes.append(_road_segment_to_box(pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1], rw))
+            elif isinstance(seg, (list, tuple)) and len(seg) >= 2:
+                p0, p1 = seg[0], seg[1]
+                rw = float(seg[2]) if len(seg) >= 3 else 8.5
+                road_boxes.append(_road_segment_to_box(p0[0], p0[1], p1[0], p1[1], rw))
+    if isinstance(cfg, dict) and isinstance(cfg.get("road_boxes_m"), list) and cfg.get("road_boxes_m"):
+        road_boxes.extend(tuple(float(v) for v in rb) for rb in cfg["road_boxes_m"])
+    if not road_boxes:
+        road_boxes = [
+            (0.0, 0.02, 0.0, gw * 0.85, 0.04, 8.0),
+            (0.0, 0.02, 0.0, 8.0, 0.04, gd * 0.85),
+        ]
+    gb.node_boxes_uv("DECOR__internal_road", road_boxes, m_road)
+
+    if isinstance(cfg, dict) and isinstance(cfg.get("decor_buildings_m"), list) and cfg["decor_buildings_m"]:
+        decor_boxes = [tuple(float(v) for v in db) for db in cfg["decor_buildings_m"]]
+        gb.node_boxes_uv("DECOR__site_mass", decor_boxes, m_house)
 
     amenity_src = (cfg or {}).get("amenities") or (behavior.get("amenities") or {}).get("items") or []
     if amenity_src:
@@ -1141,23 +1238,32 @@ def _build_project_from_behavior(behavior: dict, out_dir: str, cfg: dict | None 
         cx, _, cz = z.get("label_anchor_m", [0.0, 0.0, 0.0])
         lots = units_by_zone.get(z["key"], [])
         cz_cfg = cfg_zones.get(z["key"], {})
+        z_yaw = float(cz_cfg.get("yaw_deg", 0.0))
         cfg_units = {str(u["unit_code"]).strip().upper(): u for u in cz_cfg.get("units", [])}
         grp = gb.node(z["node"])
         houses, shells = [], []
         cols = max(1, min(len(lots), 4))
         for i, u in enumerate(lots):
             cu = cfg_units.get(u["unit_code"], {})
+            u_yaw = float(cu.get("yaw_deg", z_yaw))
             if cu.get("center_m") and cu.get("size_m"):
                 hx, hz = float(cu["center_m"][0]), float(cu["center_m"][1])
                 lw, ld, lh = [float(v) for v in cu["size_m"]]
             else:
                 r, c = divmod(i, cols)
-                hx = cx + (c - (cols - 1) / 2.0) * (LOT_W + 2.0)
-                hz = cz + (r - 0.5) * (LOT_D + 4.0)
+                dx = (c - (cols - 1) / 2.0) * (LOT_W + 2.0)
+                dz = (r - 0.5) * (LOT_D + 4.0)
+                rx, rz = _rot_xz(dx, dz, u_yaw)
+                hx, hz = cx + rx, cz + rz
                 lw, ld, lh = LOT_W, LOT_D, LOT_H
-            houses.append((hx, lh / 2.0, hz, max(1.0, lw - 1.0), lh, max(1.0, ld - 2.0)))
-            houses.append((hx, lh + 0.6, hz, max(0.8, lw - 2.0), 1.2, max(0.8, ld - 4.0)))
-            shells.append((u["node"], (hx, lh / 2.0 + 0.1, hz, lw, lh + 0.2, ld)))
+            if abs(u_yaw) > 1e-6:
+                houses.append((hx, lh / 2.0, hz, max(1.0, lw - 0.7), lh, max(1.0, ld - 1.6), u_yaw))
+                houses.append((hx, lh + 0.6, hz, max(0.8, lw - 1.6), 1.2, max(0.8, ld - 3.4), u_yaw))
+                shells.append((u["node"], (hx, lh / 2.0 + 0.1, hz, lw, lh + 0.2, ld, u_yaw)))
+            else:
+                houses.append((hx, lh / 2.0, hz, max(1.0, lw - 1.0), lh, max(1.0, ld - 2.0)))
+                houses.append((hx, lh + 0.6, hz, max(0.8, lw - 2.0), 1.2, max(0.8, ld - 4.0)))
+                shells.append((u["node"], (hx, lh / 2.0 + 0.1, hz, lw, lh + 0.2, ld)))
         if houses:
             gb.node_boxes_uv(z["node"] + "__MASS", houses, m_house, parent=grp)
         for uname, box in shells:
@@ -1196,19 +1302,29 @@ def _build_context_from_behavior(behavior: dict, out_dir: str, osm_ctx: dict | N
             poly = b.get("polygon_m") or []
             if not poly:
                 continue
-            if parcel_xz and any(vb.point_in_polygon((float(p[0]), float(p[1])), parcel_xz) for p in poly):
-                continue
             xs = [float(p[0]) for p in poly]
             zs = [float(p[1]) for p in poly]
+            bcx, bcz = (min(xs) + max(xs)) / 2.0, (min(zs) + max(zs)) / 2.0
+            if parcel_xz and (
+                vb.point_in_polygon((bcx, bcz), parcel_xz)
+                or any(vb.point_in_polygon((float(p[0]), float(p[1])), parcel_xz) for p in poly)
+            ):
+                continue
             h = float(b.get("height_m", 14.0))
-            blds.append(((min(xs) + max(xs)) / 2.0, h / 2.0, (min(zs) + max(zs)) / 2.0, max(4.0, max(xs) - min(xs)), h, max(4.0, max(zs) - min(zs))))
+            blds.append((bcx, h / 2.0, bcz, max(4.0, max(xs) - min(xs)), h, max(4.0, max(zs) - min(zs))))
         for r_item in osm_ctx.get("roads", []):
             pts = r_item.get("points_m") or []
             w = float(r_item.get("width_m", 8.0))
+            hw = str(r_item.get("highway") or "")
+            is_major = hw in ("motorway", "trunk", "primary", "secondary", "tertiary")
             for i in range(len(pts) - 1):
                 x0, z0 = float(pts[i][0]), float(pts[i][1])
                 x1, z1 = float(pts[i + 1][0]), float(pts[i + 1][1])
-                roads.append(((x0 + x1) / 2.0, 0.01, (z0 + z1) / 2.0, max(w, abs(x1 - x0)), 0.02, max(w, abs(z1 - z0))))
+                if not is_major and parcel_xz:
+                    mx, mz = (x0 + x1) / 2.0, (z0 + z1) / 2.0
+                    if vb.point_in_polygon((mx, mz), parcel_xz) and vb.point_in_polygon((x0, z0), parcel_xz) and vb.point_in_polygon((x1, z1), parcel_xz):
+                        continue
+                roads.append(_road_segment_to_box(x0, z0, x1, z1, w, y=0.01, h=0.02))
         for wt in osm_ctx.get("water", []):
             cx, cz = wt.get("center_m", [0.0, 0.0])
             sx, sz = wt.get("size_m", [40.0, 20.0])
@@ -1352,6 +1468,153 @@ def _natural_sort_key(raw_key: str):
     return (0, m_num.group(1), int(m_num.group(2))) if m_num else (1, str(raw_key), 0)
 
 
+def _closest_point_on_seg_xz(px: float, pz: float, x0: float, z0: float, x1: float, z1: float) -> tuple[float, float, float]:
+    dx, dz = x1 - x0, z1 - z0
+    l2 = dx * dx + dz * dz
+    if l2 <= 1e-9:
+        return x0, z0, math.hypot(px - x0, pz - z0)
+    t = max(0.0, min(1.0, ((px - x0) * dx + (pz - z0) * dz) / l2))
+    cx, cz = x0 + t * dx, z0 + t * dz
+    return cx, cz, math.hypot(px - cx, pz - cz)
+
+
+def _layout_zone_strip(zk: str, zu: list[dict], spec: dict) -> dict:
+    p0 = spec["start_m"]
+    p1 = spec["end_m"]
+    x0, z0 = float(p0[0]), float(p0[1])
+    x1, z1 = float(p1[0]), float(p1[1])
+    dx, dz = x1 - x0, z1 - z0
+    strip_len = max(6.0, math.hypot(dx, dz))
+    tx, tz = (dx / strip_len, dz / strip_len) if math.hypot(dx, dz) > 1e-6 else (1.0, 0.0)
+    nx, nz = -tz, tx
+    yaw_deg = round(math.degrees(math.atan2(tz, tx)), 2)
+
+    u_rows = max(1, int(spec.get("rows", 1)))
+    u_cols = max(1, math.ceil(len(zu) / float(u_rows)))
+    is_villa = zk.startswith("BT") or any(u.get("kind") == "villa" for u in zu)
+    is_shop = zk.startswith("SH") or any(u.get("kind") == "shophouse" for u in zu)
+    gap_x = float(spec.get("gap_m", 2.0 if is_villa else 0.7))
+    row_gap = float(spec.get("row_gap_m", 3.2))
+    max_lw = float(spec.get("max_lot_w_m", 11.5 if is_villa else 7.2))
+    raw_lw = (strip_len - max(0, u_cols - 1) * gap_x) / float(u_cols)
+    lw = round(max(3.6, min(max_lw, raw_lw)), 2)
+    ld = float(spec.get("lot_depth_m", 14.0 if is_villa else (14.5 if is_shop else 13.0)))
+    lh = float(spec.get("lot_height_m", 10.5 if is_villa else (14.5 if is_shop else 12.2)))
+
+    used_len = u_cols * lw + max(0, u_cols - 1) * gap_x
+    mx, mz = (x0 + x1) / 2.0, (z0 + z1) / 2.0
+    placed_units = []
+    for ui, u in enumerate(zu):
+        ur, uc = divmod(ui, u_cols)
+        along = -used_len / 2.0 + lw / 2.0 + uc * (lw + gap_x)
+        across = (ur - (u_rows - 1) / 2.0) * (ld + row_gap)
+        ux = round(mx + along * tx + across * nx, 2)
+        uz = round(mz + along * tz + across * nz, 2)
+        u_copy = dict(u)
+        u_copy["center_m"] = [ux, uz]
+        u_copy["size_m"] = [lw, ld, lh]
+        u_copy["yaw_deg"] = yaw_deg
+        placed_units.append(u_copy)
+
+    default_lbl = f"Khu Biệt thự {zk}" if zk.startswith("BT") else (f"Khu Shophouse {zk}" if zk.startswith("SH") else f"Phân khu {zk}")
+    return {
+        "key": zk,
+        "label": spec.get("label") or default_lbl,
+        "center_m": [round(mx, 2), round(mz, 2)],
+        "yaw_deg": yaw_deg,
+        "units": placed_units,
+    }
+
+
+def _auto_georef_lowrise_from_osm(osm: dict, total_w: float, total_d: float) -> tuple[float, float, float, list[list[float]] | None]:
+    roads = osm.get("roads") if isinstance(osm, dict) else None
+    if not isinstance(roads, list) or not roads:
+        return 0.0, 0.0, 0.0, None
+
+    best_major = None
+    for r in roads:
+        hw = str(r.get("highway") or "")
+        if hw not in ("motorway", "trunk", "primary"):
+            continue
+        pts = r.get("points_m") or []
+        rw = float(r.get("width_m", 12.0))
+        for i in range(len(pts) - 1):
+            x0, z0 = float(pts[i][0]), float(pts[i][1])
+            x1, z1 = float(pts[i + 1][0]), float(pts[i + 1][1])
+            if math.hypot(x1 - x0, z1 - z0) < 6.0:
+                continue
+            cx, cz, dist = _closest_point_on_seg_xz(0.0, 0.0, x0, z0, x1, z1)
+            if best_major is None or dist < best_major[0]:
+                best_major = (dist, cx, cz, x0, z0, x1, z1, rw)
+
+    half_span = max(total_w, total_d) * 0.5 + 24.0
+    if best_major is not None and best_major[0] < half_span:
+        dist, cpx, cpz, x0, z0, x1, z1, rw = best_major
+        seg_len = math.hypot(x1 - x0, z1 - z0)
+        rtx, rtz = (x1 - x0) / seg_len, (z1 - z0) / seg_len
+        n1 = (-rtz, rtx)
+        n2 = (rtz, -rtx)
+        if dist >= 1.5:
+            inx, inz = n1 if (n1[0] * (-cpx) + n1[1] * (-cpz)) >= 0.0 else n2
+        else:
+            score1 = score2 = 0
+            for r in roads:
+                if str(r.get("highway") or "") in ("motorway", "trunk", "primary"):
+                    continue
+                for p in (r.get("points_m") or [])[:6]:
+                    vx, vz = float(p[0]) - cpx, float(p[1]) - cpz
+                    if math.hypot(vx, vz) < 380.0:
+                        if vx * n1[0] + vz * n1[1] > 8.0:
+                            score1 += 1
+                        elif vx * n2[0] + vz * n2[1] > 8.0:
+                            score2 += 1
+            inx, inz = n1 if score1 >= score2 else n2
+        tx, tz = inz, -inx
+        yaw_deg = round(math.degrees(math.atan2(tz, tx)), 2)
+        s_road = cpx * inx + cpz * inz
+        clearance = rw / 2.0 + 5.0
+        front_s = max(s_road + clearance, -6.0)
+        pad_w = total_w / 2.0 + 22.0
+        depth_d = total_d + 44.0
+        sc_s = front_s + depth_d / 2.0
+        scx, scz = round(inx * sc_s, 2), round(inz * sc_s, 2)
+        s0 = min(-3.0, front_s)
+        s1 = front_s + depth_d
+        poly = [
+            [round(-pad_w * tx + s0 * inx, 2), round(-pad_w * tz + s0 * inz, 2)],
+            [round(pad_w * tx + s0 * inx, 2), round(pad_w * tz + s0 * inz, 2)],
+            [round(pad_w * tx + s1 * inx, 2), round(pad_w * tz + s1 * inz, 2)],
+            [round(-pad_w * tx + s1 * inx, 2), round(-pad_w * tz + s1 * inz, 2)],
+        ]
+        return scx, scz, yaw_deg, poly
+
+    best_local = None
+    for r in roads:
+        hw = str(r.get("highway") or "")
+        if hw not in ("secondary", "tertiary", "residential"):
+            continue
+        pts = r.get("points_m") or []
+        for i in range(len(pts) - 1):
+            x0, z0 = float(pts[i][0]), float(pts[i][1])
+            x1, z1 = float(pts[i + 1][0]), float(pts[i + 1][1])
+            slen = math.hypot(x1 - x0, z1 - z0)
+            if slen < 35.0:
+                continue
+            _, _, dist = _closest_point_on_seg_xz(0.0, 0.0, x0, z0, x1, z1)
+            if dist <= 165.0 and (best_local is None or dist < best_local[0]):
+                best_local = (dist, x1 - x0, z1 - z0)
+    if best_local is not None:
+        _, dx, dz = best_local
+        yaw_deg = round(math.degrees(math.atan2(dz, dx)), 2)
+        pw, pd = total_w / 2.0 + 18.0, total_d / 2.0 + 18.0
+        poly = []
+        for lx, lz in ((-pw, -pd), (pw, -pd), (pw, pd), (-pw, pd)):
+            rx, rz = _rot_xz(lx, lz, yaw_deg)
+            poly.append([round(rx, 2), round(rz, 2)])
+        return 0.0, 0.0, yaw_deg, poly
+    return 0.0, 0.0, 0.0, None
+
+
 def _cfg_from_intake_dir(intake_dir: str) -> dict:
     def _load(fn: str, default):
         p = os.path.join(intake_dir, fn)
@@ -1366,6 +1629,7 @@ def _cfg_from_intake_dir(intake_dir: str) -> dict:
     map_data = _load("map.json", {})
     osm = _load("osm_context.json", {})
     manifest = _load("intake-manifest.json", {})
+    site_plan = _load("site_plan.json", None)
 
     slug = project.get("slug") or manifest.get("slug") or os.path.basename(intake_dir)
     typology = manifest.get("typology") or ("lowrise" if any(u.get("zone") for u in units) else "highrise")
@@ -1452,6 +1716,63 @@ def _cfg_from_intake_dir(intake_dir: str) -> dict:
         for u in units:
             if u.get("zone"):
                 by_z.setdefault(str(u["zone"]), []).append(u)
+
+        zones_layout_plan = site_plan.get("zones_layout") if isinstance(site_plan, dict) and isinstance(site_plan.get("zones_layout"), dict) else None
+        if zones_layout_plan:
+            zones_cfg = []
+            for zk in sorted(by_z.keys(), key=_natural_sort_key):
+                zu = sorted(by_z[zk], key=lambda u: _natural_sort_key(u["unit_code"]))
+                if zk in zones_layout_plan:
+                    z_obj = _layout_zone_strip(zk, zu, zones_layout_plan[zk])
+                else:
+                    z_obj = _layout_zone_strip(zk, zu, {"start_m": [-30.0, 0.0], "end_m": [30.0, 0.0], "rows": 1})
+                zones_cfg.append(z_obj)
+            cfg["zones"] = zones_cfg
+            if isinstance(site_plan.get("parcel_polygon_m"), list) and len(site_plan["parcel_polygon_m"]) >= 3:
+                cfg["parcel_polygon_m"] = site_plan["parcel_polygon_m"]
+            if isinstance(site_plan.get("camera_center_m"), list) and len(site_plan["camera_center_m"]) == 2:
+                cfg["camera_center_m"] = site_plan["camera_center_m"]
+            if isinstance(site_plan.get("camera_initial_offset_m"), list) and len(site_plan["camera_initial_offset_m"]) == 3:
+                cfg["camera_initial_offset_m"] = site_plan["camera_initial_offset_m"]
+            if site_plan.get("map_zoom") is not None:
+                cfg["map_zoom"] = float(site_plan["map_zoom"])
+            if site_plan.get("map_bearing") is not None:
+                cfg["map_bearing"] = float(site_plan["map_bearing"])
+            if isinstance(site_plan.get("road_segments_m"), list):
+                cfg["road_segments_m"] = site_plan["road_segments_m"]
+            if isinstance(site_plan.get("road_boxes_m"), list):
+                cfg["road_boxes_m"] = site_plan["road_boxes_m"]
+            if isinstance(site_plan.get("decor_buildings_m"), list):
+                cfg["decor_buildings_m"] = site_plan["decor_buildings_m"]
+            if isinstance(site_plan.get("trees"), list):
+                cfg["trees"] = site_plan["trees"]
+            am_layout = site_plan.get("amenities_layout")
+            if isinstance(am_layout, list) and amenities_cfg:
+                for ai, am_item in enumerate(amenities_cfg):
+                    if ai < len(am_layout) and isinstance(am_layout[ai], dict):
+                        ov = am_layout[ai]
+                        if isinstance(ov.get("position_m"), list):
+                            am_item["position_m"] = [float(v) for v in ov["position_m"]]
+                        if isinstance(ov.get("size_m"), list):
+                            am_item["size_m"] = [float(v) for v in ov["size_m"]]
+                        if ov.get("yaw_deg") is not None:
+                            am_item["yaw_deg"] = float(ov["yaw_deg"])
+                        if ov.get("kind"):
+                            am_item["kind"] = str(ov["kind"])
+            all_pts = list(cfg.get("parcel_polygon_m") or [])
+            for z_obj in zones_cfg:
+                all_pts.append(z_obj["center_m"])
+            if all_pts:
+                xs_all = [float(p[0]) for p in all_pts] + [0.0]
+                zs_all = [float(p[1]) for p in all_pts] + [0.0]
+                cfg["bounds_m"] = {
+                    "min_x": round(min(xs_all) - 45.0, 1),
+                    "max_x": round(max(xs_all) + 45.0, 1),
+                    "min_z": round(min(zs_all) - 45.0, 1),
+                    "max_z": round(max(zs_all) + 45.0, 1),
+                }
+                return cfg
+
         pin_xy: dict[str, tuple[float, float]] = {}
         if isinstance(map_data, dict):
             for layer in map_data.get("layers") or []:
@@ -1506,6 +1827,22 @@ def _cfg_from_intake_dir(intake_dir: str) -> dict:
         total_w = sum(col_widths) + max(0, z_cols - 1) * avenue_w
         half_row = z_rows // 2
         total_d = sum(row_depths) + max(0, z_rows - 1) * avenue_w + (plaza_gap if z_rows > 1 else 28.0)
+        scx, scz, site_yaw, auto_poly = _auto_georef_lowrise_from_osm(osm, total_w, total_d)
+        if auto_poly:
+            cfg["parcel_polygon_m"] = auto_poly
+            cfg["camera_center_m"] = [scx, scz]
+
+        def _to_world_xz(lx: float, lz: float) -> tuple[float, float]:
+            rx, rz = _rot_xz(lx, lz, site_yaw)
+            return round(scx + rx, 2), round(scz + rz, 2)
+
+        if amenities_cfg and (abs(scx) > 1e-3 or abs(scz) > 1e-3 or abs(site_yaw) > 1e-3):
+            for ai, am_item in enumerate(amenities_cfg):
+                ax_local = (ai - (len(amenities_cfg) - 1) / 2.0) * 34.0
+                wx, wz = _to_world_xz(ax_local, 0.0)
+                am_item["position_m"] = [wx, 0.0, wz]
+                if abs(site_yaw) > 1e-3:
+                    am_item["yaw_deg"] = site_yaw
 
         col_centers = []
         cur_x = -total_w / 2.0
@@ -1527,39 +1864,55 @@ def _cfg_from_intake_dir(intake_dir: str) -> dict:
                 cur_z += rd + avenue_w
 
         zones_cfg = []
-        road_boxes = [(0.0, 0.02, 0.0, total_w + 36.0, 0.04, 10.0)]
+        wx0, wz0 = _to_world_xz(0.0, 0.0)
+        road_boxes: list[tuple] = [(wx0, 0.02, wz0, total_w + 36.0, 0.04, 10.0, site_yaw) if abs(site_yaw) > 1e-3 else (wx0, 0.02, wz0, total_w + 36.0, 0.04, 10.0)]
         tree_items = []
-        for tx in range(int(-total_w // 2), int(total_w // 2) + 1, 22):
-            tree_items.append({"species": "shade-broadleaf", "position_m": [float(tx), 0.0, -11.0], "scale": 1.05})
-            tree_items.append({"species": "shade-broadleaf", "position_m": [float(tx), 0.0, 11.0], "scale": 1.05})
+        for tx_l in range(int(-total_w // 2), int(total_w // 2) + 1, 22):
+            tx1, tz1 = _to_world_xz(float(tx_l), -11.0)
+            tx2, tz2 = _to_world_xz(float(tx_l), 11.0)
+            tree_items.append({"species": "shade-broadleaf", "position_m": [tx1, 0.0, tz1], "scale": 1.05})
+            tree_items.append({"species": "shade-broadleaf", "position_m": [tx2, 0.0, tz2], "scale": 1.05})
 
         for c_i in range(z_cols - 1):
             rx = (col_centers[c_i] + col_widths[c_i] / 2.0 + col_centers[c_i + 1] - col_widths[c_i + 1] / 2.0) / 2.0
-            road_boxes.append((round(rx, 2), 0.02, 0.0, 8.5, 0.04, total_d + 36.0))
+            rwx, rwz = _to_world_xz(rx, 0.0)
+            road_boxes.append((rwx, 0.02, rwz, 8.5, 0.04, total_d + 36.0, site_yaw) if abs(site_yaw) > 1e-3 else (rwx, 0.02, rwz, 8.5, 0.04, total_d + 36.0))
         for r_i in range(z_rows):
             rz_edge = row_centers[r_i] + row_depths[r_i] / 2.0 + avenue_w / 2.0
-            road_boxes.append((0.0, 0.02, round(rz_edge, 2), total_w + 36.0, 0.04, 8.0))
+            rwx, rwz = _to_world_xz(0.0, rz_edge)
+            road_boxes.append((rwx, 0.02, rwz, total_w + 36.0, 0.04, 8.0, site_yaw) if abs(site_yaw) > 1e-3 else (rwx, 0.02, rwz, total_w + 36.0, 0.04, 8.0))
 
+        all_world_pts: list[tuple[float, float]] = [(0.0, 0.0)]
+        if auto_poly:
+            all_world_pts.extend((float(p[0]), float(p[1])) for p in auto_poly)
         for idx, (zk, zu, u_cols, u_rows, lw, ld, lh, gap_x, gap_z, bw, bd) in enumerate(block_specs):
             r_i, c_i = divmod(idx, z_cols)
-            zcx = round(col_centers[c_i], 2)
-            zcz = round(row_centers[r_i], 2)
+            l_zcx = col_centers[c_i]
+            l_zcz = row_centers[r_i]
+            zcx, zcz = _to_world_xz(l_zcx, l_zcz)
             placed_units = []
             for ui, u in enumerate(zu):
                 ur, uc = divmod(ui, u_cols)
-                ux = round(zcx - bw / 2.0 + lw / 2.0 + uc * (lw + gap_x), 2)
-                uz = round(zcz - bd / 2.0 + ld / 2.0 + ur * (ld + gap_z), 2)
+                l_ux = l_zcx - bw / 2.0 + lw / 2.0 + uc * (lw + gap_x)
+                l_uz = l_zcz - bd / 2.0 + ld / 2.0 + ur * (ld + gap_z)
+                ux, uz = _to_world_xz(l_ux, l_uz)
                 u_copy = dict(u)
                 u_copy["center_m"] = [ux, uz]
                 u_copy["size_m"] = [lw, ld, lh]
+                if abs(site_yaw) > 1e-3:
+                    u_copy["yaw_deg"] = site_yaw
                 placed_units.append(u_copy)
+                all_world_pts.append((ux, uz))
             zlabel = f"Khu Biệt thự {zk}" if zk.startswith("BT") else (f"Khu Shophouse {zk}" if zk.startswith("SH") else f"Phân khu {zk}")
-            zones_cfg.append({
+            z_item: dict = {
                 "key": zk,
                 "label": zlabel,
                 "center_m": [zcx, zcz],
                 "units": placed_units,
-            })
+            }
+            if abs(site_yaw) > 1e-3:
+                z_item["yaw_deg"] = site_yaw
+            zones_cfg.append(z_item)
             max_extent_x = max(max_extent_x, abs(zcx) + bw / 2.0 + 40.0)
             max_extent_z = max(max_extent_z, abs(zcz) + bd / 2.0 + 40.0)
 
@@ -1567,6 +1920,16 @@ def _cfg_from_intake_dir(intake_dir: str) -> dict:
         cfg["road_boxes_m"] = road_boxes
         if tree_items:
             cfg["trees"] = tree_items[:60]
+        if auto_poly:
+            xs_w = [p[0] for p in all_world_pts]
+            zs_w = [p[1] for p in all_world_pts]
+            cfg["bounds_m"] = {
+                "min_x": round(min(xs_w) - 45.0, 1),
+                "max_x": round(max(xs_w) + 45.0, 1),
+                "min_z": round(min(zs_w) - 45.0, 1),
+                "max_z": round(max(zs_w) + 45.0, 1),
+            }
+            return cfg
 
     cfg["bounds_m"] = {
         "min_x": round(-max_extent_x, 1),

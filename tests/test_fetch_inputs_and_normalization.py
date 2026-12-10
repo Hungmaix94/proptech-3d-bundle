@@ -117,3 +117,15 @@ class TestFetchInputsAndNormalization(unittest.TestCase):
                 out = fpi._http_get_json("https://prod-api.corp.vn/public/projects/env-test/")
         self.assertEqual(out["slug"], "env-test")
         self.assertEqual(out["latitude"], 21.429572)
+
+    def test_09_convert_osm_api_v06_nodes_and_ways_with_highway_tags(self):
+        elements = [
+            {"type": "node", "id": 1, "lat": 21.4305, "lon": 105.8662},
+            {"type": "node", "id": 2, "lat": 21.4285, "lon": 105.8665},
+            {"type": "way", "id": 10, "nodes": [1, 2], "tags": {"highway": "trunk", "name": "National Highway 3"}},
+        ]
+        ctx = fpi.convert_osm_elements(elements, 21.4295, 105.8661)
+        self.assertEqual(len(ctx["roads"]), 1)
+        self.assertEqual(ctx["roads"][0]["highway"], "trunk")
+        self.assertEqual(ctx["roads"][0]["name"], "National Highway 3")
+        self.assertEqual(ctx["roads"][0]["width_m"], 13.0)

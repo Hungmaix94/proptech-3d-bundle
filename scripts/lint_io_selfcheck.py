@@ -292,6 +292,13 @@ def check_bad_outputs(r: Runner, bundles: dict, tmp: str) -> None:
     d = _copy(hi_dir, tmp, "bad-am-aabb")
     _mutate_behavior(d, lambda b: b["amenities"]["items"][0].__setitem__("pick_aabb_m", [[5, 5, 5], [1, 1, 1]]))
     r.check("amenity pick_aabb_m ngược -> AMENITY_PICK_AABB_INVALID", "AMENITY_PICK_AABB_INVALID" in _codes(lint_io.lint_output(d)))
+    d = _copy(lo_dir, tmp, "bad-trunk-cross")
+    bad_lo_cfg = copy.deepcopy(bundles["lo"][0])
+    bad_lo_cfg["osm_context"] = {"roads": [{"points_m": [[0.0, -140.0], [0.0, 140.0]], "width_m": 13.0, "highway": "trunk", "name": "National Highway 3"}]}
+    bad_lo_cp = os.path.join(tmp, "cfg-bad-trunk.json")
+    _json_write(bad_lo_cp, bad_lo_cfg)
+    rep_trunk = lint_io.lint_output(d, input_path=bad_lo_cp)
+    r.check("lô đất đè qua đường trục lớn -> OUTPUT_PARCEL_CROSSES_TRUNK_ROAD", "OUTPUT_PARCEL_CROSSES_TRUNK_ROAD" in _codes(rep_trunk))
     rep = lint_io.lint_output(os.path.join(hi_dir, "demo-highrise-bundle.zip"), fix=True)
     r.check("--fix trên .zip bị từ chối có gợi ý", any(f["agent_fix_hint"] and f["level"] == "error" for f in rep.findings))
     cfg, cp, _ = bundles["hi"]
