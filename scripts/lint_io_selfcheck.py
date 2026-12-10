@@ -312,6 +312,10 @@ def check_bad_outputs(r: Runner, bundles: dict, tmp: str) -> None:
     _json_write(synth_cp, synth_cfg)
     rep_synth = lint_io.lint_output(d, input_path=synth_cp)
     r.check("mảng vuông công viên giả -> OUTPUT_CONTEXT_SYNTHETIC_SLAB", "OUTPUT_CONTEXT_SYNTHETIC_SLAB" in _codes(rep_synth))
+    d = _copy(lo_dir, tmp, "bad-lo-cam")
+    _mutate_behavior(d, lambda b: b["units"][0].pop("view_override", None))
+    rep_locam = lint_io.lint_output(d)
+    r.check("căn thấp tầng thiếu view_override -> OUTPUT_LOWRISE_UNIT_CAMERA_MISSING", "OUTPUT_LOWRISE_UNIT_CAMERA_MISSING" in _codes(rep_locam))
     rep = lint_io.lint_output(os.path.join(hi_dir, "demo-highrise-bundle.zip"), fix=True)
     r.check("--fix trên .zip bị từ chối có gợi ý", any(f["agent_fix_hint"] and f["level"] == "error" for f in rep.findings))
     cfg, cp, _ = bundles["hi"]

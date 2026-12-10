@@ -74,6 +74,7 @@ HINTS = {
     "OUTPUT_UNIT_OVERLAP_2D": "Two UNIT__ plates on the same floor or zone overlap by more than 5% in plan. Fix the axis polygons or lot sizes in the input and regenerate.",
     "OUTPUT_PARCEL_CROSSES_TRUNK_ROAD": "map_base.parcel_polygon_lnglat straddles across an OpenStreetMap motorway, trunk or primary highway. Rotate and offset the parcel onto the real site beside the highway (keeping origin_geo inside the entrance edge) and regenerate.",
     "OUTPUT_CONTEXT_SYNTHETIC_SLAB": "context.glb contains a fabricated CONTEXT__park or CONTEXT__water mesh when osm_context has zero parks or water bodies. Regenerate with generate_bundle.py v1.6+ so only real OSM polygons and waterway ribbons are emitted.",
+    "OUTPUT_LOWRISE_UNIT_CAMERA_MISSING": "A low-rise unit in behavior.json is missing focus_camera or view_override (eye_m, look_direction_deg), so 'Bay toi' / 'View tu can' / direct 3D click cannot target the house. Regenerate with generate_bundle.py v1.6.1+.",
     "OUTPUT_LABEL_ANCHOR_COLLISION": "Two label anchors or amenity positions are closer than 3 m and the labels will stack. Move one of them in the input and regenerate.",
     "OUTPUT_AXIS_FOOTPRINT_MISSING": "Every highrise building axis should declare footprint_xz_m (world XZ polygon) so floor-cut renders 0.16 grey sold-out overlays and locks raycast clicks. Regenerate with generate_bundle.py.",
     "REF_AXIS_FLOOR_MISSING": "Every key in buildings[].axes[].floor_keys must match a key in buildings[].floors[]. Fix floor_keys in the input and regenerate.",
@@ -1051,10 +1052,27 @@ def _check_context_synthetic_slabs(bundle_dir: str, behavior: dict, osm_ctx: dic
         )
 
 
+def _check_lowrise_unit_cameras(behavior: dict, rep: LintReport) -> None:
+    for ui, u in enumerate(_dicts(behavior.get("units"))):
+        if u.get("building") or u.get("floor"):
+            continue
+        fc = u.get("focus_camera")
+        vo = u.get("view_override")
+        has_fc = isinstance(fc, dict) and isinstance(fc.get("position_m"), list) and len(fc["position_m"]) == 3 and isinstance(fc.get("target_m"), list) and len(fc["target_m"]) == 3
+        has_vo = isinstance(vo, dict) and isinstance(vo.get("eye_m"), list) and len(vo["eye_m"]) == 3 and _num(vo.get("look_direction_deg")) is not None
+        if not (has_fc and has_vo):
+            rep.error(
+                "OUTPUT_LOWRISE_UNIT_CAMERA_MISSING",
+                "căn thấp tầng %s thiếu focus_camera hoặc view_override nên không bay tới / ngắm từ căn được" % (u.get("unit_code") or ui),
+                "$.units[%d]" % ui,
+            )
+
+
 def _deep_checks(bundle_dir: str, behavior: dict, rep: LintReport, input_path: str | None) -> None:
     _check_unit_overlap(behavior, _glb_analysis(bundle_dir, behavior), rep)
     _check_label_collision(behavior, rep)
     _check_axis_footprints(behavior, rep)
+    _check_lowrise_unit_cameras(behavior, rep)
     if input_path:
         try:
             loaded = load_input(input_path)

@@ -1,6 +1,6 @@
 {
   "slug": "example-lowrise",
-  "generated_at": "2026-12-10T01:58:16.609909+00:00",
+  "generated_at": "2026-12-10T06:16:36.687555+00:00",
   "with_preview_media": false,
   "unit_count": 14,
   "building_count": 0,
@@ -36,6 +36,6 @@
     "context.glb",
     "project.glb"
   ],
-  "zip_bytes": 36993,
+  "zip_bytes": 37311,
   "validation_ok": true
 }

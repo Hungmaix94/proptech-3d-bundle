@@ -46,7 +46,7 @@ Cross-platform interaction rules (internal amenity & tower click-to-fly, per-flo
 | `python3 scripts/generate_bundle.py <config_or_intake> --out <out_dir>` | Generate the 3-file bundle, reports and zip (detailed architectural roofs/facades via UV atlas, street-side neighbor & tree infill, polygonal `parcel_polygon_m`, rotated street strips, and highway setback). |
 | `python3 scripts/generate_bundle.py <config_or_intake> --out <out_dir> --with-preview-media` | Also emit 2D layout and amenity previews for standalone demos. |
 | `python3 scripts/lint_io.py input <config_or_intake> --strict` | Lint the input before generation (`INPUT_NON_PROD_SOURCE`, `INPUT_COORD_LOW_PRECISION`, PII, placeholders, floor geometry). |
-| `python3 scripts/lint_io.py output <out_dir_or_zip> --input <config_or_intake> --strict [--fix]` | Lint the output, check input-to-output preservation, exact 2D mesh-triangle unit overlap, highway-straddling parcels (`OUTPUT_PARCEL_CROSSES_TRUNK_ROAD`), and synthetic context slabs (`OUTPUT_CONTEXT_SYNTHETIC_SLAB`). |
+| `python3 scripts/lint_io.py output <out_dir_or_zip> --input <config_or_intake> --strict [--fix]` | Lint the output, check input-to-output preservation, exact 2D mesh-triangle unit overlap, highway-straddling parcels (`OUTPUT_PARCEL_CROSSES_TRUNK_ROAD`), synthetic context slabs (`OUTPUT_CONTEXT_SYNTHETIC_SLAB`), and low-rise unit camera targets (`OUTPUT_LOWRISE_UNIT_CAMERA_MISSING`). |
 | `python3 scripts/lint_io.py --selfcheck` | Run the I/O linter against its own good and bad fixtures. |
 | `python3 scripts/package_cms_zip.py <out_dir>` | Re-package the flat `<slug>-bundle.zip`. |
 | `python3 scripts/validate_bundle.py <out_dir> --strict --json` | Validate a bundle directory (0 errors, 0 warnings). |

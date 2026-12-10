@@ -1,6 +1,6 @@
 ---
 name: proptech-3d-bundle
-version: 1.6.0
+version: 1.6.1
 license: MIT
 description: Use when creating, normalizing, packaging, or validating 3D real-estate bundles (project.glb, context.glb, behavior.json, CMS zip), 3D amenities, floor hover/cut interactions, sky, foliage, and WebGL tiers for PropTech Web and Flutter native. Kích hoạt khi tạo mô hình 3D dự án, tiện ích nội khu, hover/cắt tầng, đóng gói zip CMS hoặc lint đầu vào/đầu ra gói 3D.
 ---
@@ -27,14 +27,14 @@ python3 scripts/package_cms_zip.py <out_dir>
 python3 scripts/lint_io.py output <out_dir> --input <intake_dir> --strict
 ```
 
-Mỗi phát hiện của `lint_io.py` có `agent_fix_hint` (`INPUT_NON_PROD_SOURCE`, `INPUT_COORD_LOW_PRECISION`, `OUTPUT_PARCEL_CROSSES_TRUNK_ROAD`, `OUTPUT_CONTEXT_SYNTHETIC_SLAB`); thiếu dữ liệu có `ask_user_prompt`: hỏi người dùng, không tự bịa. Hỗ trợ `--fix` cho metadata tất định.
+Mỗi phát hiện của `lint_io.py` có `agent_fix_hint` (`INPUT_NON_PROD_SOURCE`, `INPUT_COORD_LOW_PRECISION`, `OUTPUT_PARCEL_CROSSES_TRUNK_ROAD`, `OUTPUT_CONTEXT_SYNTHETIC_SLAB`, `OUTPUT_LOWRISE_UNIT_CAMERA_MISSING`); thiếu dữ liệu có `ask_user_prompt`: hỏi người dùng, không tự bịa. Hỗ trợ `--fix` cho metadata tất định.
 
 Quy tắc cốt lõi: tên node `[A-Za-z0-9_-]` nối bằng `__`; ẩn `FLOOR__`, `UNIT__` bằng `extras.visible=false`, không ẩn `DECOR__`, `CONTEXT__`; tối đa 50 draw call; kiến trúc v1.6 dựng mái dốc/mansard, kính tầng trệt, ban công, khối đế, vỉa hè, vân `512x512` và cảnh quan nhà/cây ven đường OSM thật (`parcel_polygon_m`, `site_plan.json`, cấm mảng vuông giả); trục cao tầng xuất `footprint_xz_m` + `floor_keys`; tiện ích có `focus_camera` + `pick_aabb_m`; tầng hết hàng báo hết hàng, không cắt tầng. Viewer v1.6: ẩn tiện ích khuất sau tòa; khối căn bám CAD (`0.75m`/`0.95m`); life layer `castShadow = false`, zero cấp phát; tải 2 chặng (`project.glb` trước, `context.glb` sau).
 
 ## Output Contract (A1 Core 3-File Bundle)
 
 All 3D textures are embedded in `project.glb`; the zip holds ONLY 3 files:
-1. `behavior.json`: schema `"1.1"`, `origin_geo`, `camera`, `buildings[]` (`footprint_xz_m`, `axes[].footprint_xz_m`, `floor_keys`), `zones[]`, `units[]` (`pick_aabb_m`), `sun`, `amenities` (`focus_camera`, `pick_aabb_m`), `connectivity`, `quality_tiers`; zero loose image paths, zero price/status keys.
+1. `behavior.json`: schema `"1.1"`, `origin_geo`, `camera`, `buildings[]` (`footprint_xz_m`, `axes[].footprint_xz_m`, `floor_keys`), `zones[]`, `units[]` (`pick_aabb_m`, low-rise `focus_camera` + `view_override`), `sun`, `amenities` (`focus_camera`, `pick_aabb_m`), `connectivity`, `quality_tiers`; zero loose image paths, zero price/status keys.
 2. `project.glb`: plain glTF 2.0, `extensionsUsed = []`, `<= 150,000` tris, `<= 8 MB`, embedded images `<= 2048px`. `BLDG__<tower>__SHELL` visible; `FLOOR__` and `UNIT__<code>` hidden (`UNIT__ <= 12` tris, height `<= 0.15m`).
 3. `context.glb`: plain glTF 2.0, `<= 50,000` tris, `<= 3 MB`: `CONTEXT__buildings`, `CONTEXT__roads`, `CONTEXT__trees`, plus real OSM `CONTEXT__water`, `CONTEXT__park`, `CONTEXT__rails`.
 

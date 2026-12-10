@@ -1599,6 +1599,23 @@ def _build_project_from_behavior(behavior: dict, out_dir: str, cfg: dict | None 
             house_chunks.extend(_build_detailed_house_mesh(gb, hx, hz, lw, ld, lh, u_yaw, ukind))
             roof_extra = 2.2 if ukind in ("shophouse", "villa") else 1.9
             tot_h = lh + roof_extra
+            fx_u, fz_u = _rot_xz(0.0, 1.0, u_yaw)
+            look_deg_u = round(math.degrees(math.atan2(fx_u, -fz_u)) % 360.0, 2)
+            u["focus_camera"] = _make_camera_pose(
+                [round(hx + fx_u * 30.0, 3), round(max(22.0, tot_h + 10.0), 3), round(hz + fz_u * 30.0, 3)],
+                [round(hx, 3), round(tot_h * 0.42, 3), round(hz, 3)],
+                fov_deg=45.0,
+                duration_ms=1000,
+            )
+            u["view_override"] = {
+                "eye_m": [
+                    round(hx + fx_u * (ld * 0.52), 3),
+                    round(min(4.8, max(2.2, lh * 0.42)), 3),
+                    round(hz + fz_u * (ld * 0.52), 3),
+                ],
+                "look_direction_deg": look_deg_u,
+                "fov_deg": 70.0,
+            }
             if abs(u_yaw) > 1e-6:
                 shells.append((u["node"], (hx, tot_h / 2.0, hz, lw, tot_h, ld, u_yaw)))
             else:

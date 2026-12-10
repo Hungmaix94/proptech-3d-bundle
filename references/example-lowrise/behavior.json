@@ -148,7 +148,32 @@
           -2.0
         ]
       ],
-      "vr360_path": null
+      "vr360_path": null,
+      "focus_camera": {
+        "position_m": [
+          -75.0,
+          22.0,
+          22.0
+        ],
+        "target_m": [
+          -75.0,
+          3.948,
+          -8.0
+        ],
+        "fov_deg": 45.0,
+        "pitch_deg": 58.96,
+        "bearing_deg": 0.0,
+        "duration_ms": 1000
+      },
+      "view_override": {
+        "eye_m": [
+          -75.0,
+          3.15,
+          -1.76
+        ],
+        "look_direction_deg": 180.0,
+        "fov_deg": 70.0
+      }
     },
     {
       "unit_code": "LK1-02",
@@ -167,7 +192,32 @@
           -2.0
         ]
       ],
-      "vr360_path": null
+      "vr360_path": null,
+      "focus_camera": {
+        "position_m": [
+          -65.0,
+          22.0,
+          22.0
+        ],
+        "target_m": [
+          -65.0,
+          3.948,
+          -8.0
+        ],
+        "fov_deg": 45.0,
+        "pitch_deg": 58.96,
+        "bearing_deg": 0.0,
+        "duration_ms": 1000
+      },
+      "view_override": {
+        "eye_m": [
+          -65.0,
+          3.15,
+          -1.76
+        ],
+        "look_direction_deg": 180.0,
+        "fov_deg": 70.0
+      }
     },
     {
       "unit_code": "LK1-03",
@@ -186,7 +236,32 @@
           -2.0
         ]
       ],
-      "vr360_path": null
+      "vr360_path": null,
+      "focus_camera": {
+        "position_m": [
+          -55.0,
+          22.0,
+          22.0
+        ],
+        "target_m": [
+          -55.0,
+          3.948,
+          -8.0
+        ],
+        "fov_deg": 45.0,
+        "pitch_deg": 58.96,
+        "bearing_deg": 0.0,
+        "duration_ms": 1000
+      },
+      "view_override": {
+        "eye_m": [
+          -55.0,
+          3.15,
+          -1.76
+        ],
+        "look_direction_deg": 180.0,
+        "fov_deg": 70.0
+      }
     },
     {
       "unit_code": "LK1-04",
@@ -205,7 +280,32 @@
           -2.0
         ]
       ],
-      "vr360_path": null
+      "vr360_path": null,
+      "focus_camera": {
+        "position_m": [
+          -45.0,
+          22.0,
+          22.0
+        ],
+        "target_m": [
+          -45.0,
+          3.948,
+          -8.0
+        ],
+        "fov_deg": 45.0,
+        "pitch_deg": 58.96,
+        "bearing_deg": 0.0,
+        "duration_ms": 1000
+      },
+      "view_override": {
+        "eye_m": [
+          -45.0,
+          3.15,
+          -1.76
+        ],
+        "look_direction_deg": 180.0,
+        "fov_deg": 70.0
+      }
     },
     {
       "unit_code": "LK1-05",
@@ -224,7 +324,32 @@
           14.0
         ]
       ],
-      "vr360_path": null
+      "vr360_path": null,
+      "focus_camera": {
+        "position_m": [
+          -75.0,
+          22.0,
+          38.0
+        ],
+        "target_m": [
+          -75.0,
+          3.948,
+          8.0
+        ],
+        "fov_deg": 45.0,
+        "pitch_deg": 58.96,
+        "bearing_deg": 0.0,
+        "duration_ms": 1000
+      },
+      "view_override": {
+        "eye_m": [
+          -75.0,
+          3.15,
+          14.24
+        ],
+        "look_direction_deg": 180.0,
+        "fov_deg": 70.0
+      }
     },
     {
       "unit_code": "LK1-06",
@@ -243,7 +368,32 @@
           14.0
         ]
       ],
-      "vr360_path": null
+      "vr360_path": null,
+      "focus_camera": {
+        "position_m": [
+          -65.0,
+          22.0,
+          38.0
+        ],
+        "target_m": [
+          -65.0,
+          3.948,
+          8.0
+        ],
+        "fov_deg": 45.0,
+        "pitch_deg": 58.96,
+        "bearing_deg": 0.0,
+        "duration_ms": 1000
+      },
+      "view_override": {
+        "eye_m": [
+          -65.0,
+          3.15,
+          14.24
+        ],
+        "look_direction_deg": 180.0,
+        "fov_deg": 70.0
+      }
     },
     {
       "unit_code": "LK1-07",
@@ -262,7 +412,32 @@
           14.0
         ]
       ],
-      "vr360_path": null
+      "vr360_path": null,
+      "focus_camera": {
+        "position_m": [
+          -55.0,
+          22.0,
+          38.0
+        ],
+        "target_m": [
+          -55.0,
+          3.948,
+          8.0
+        ],
+        "fov_deg": 45.0,
+        "pitch_deg": 58.96,
+        "bearing_deg": 0.0,
+        "duration_ms": 1000
+      },
+      "view_override": {
+        "eye_m": [
+          -55.0,
+          3.15,
+          14.24
+        ],
+        "look_direction_deg": 180.0,
+        "fov_deg": 70.0
+      }
     },
     {
       "unit_code": "LK1-08",
@@ -281,7 +456,32 @@
           14.0
         ]
       ],
-      "vr360_path": null
+      "vr360_path": null,
+      "focus_camera": {
+        "position_m": [
+          -45.0,
+          22.0,
+          38.0
+        ],
+        "target_m": [
+          -45.0,
+          3.948,
+          8.0
+        ],
+        "fov_deg": 45.0,
+        "pitch_deg": 58.96,
+        "bearing_deg": 0.0,
+        "duration_ms": 1000
+      },
+      "view_override": {
+        "eye_m": [
+          -45.0,
+          3.15,
+          14.24
+        ],
+        "look_direction_deg": 180.0,
+        "fov_deg": 70.0
+      }
     },
     {
       "unit_code": "BT2-01",
@@ -300,7 +500,32 @@
           -2.0
         ]
       ],
-      "vr360_path": null
+      "vr360_path": null,
+      "focus_camera": {
+        "position_m": [
+          45.0,
+          22.0,
+          22.0
+        ],
+        "target_m": [
+          45.0,
+          4.074,
+          -8.0
+        ],
+        "fov_deg": 45.0,
+        "pitch_deg": 59.14,
+        "bearing_deg": 0.0,
+        "duration_ms": 1000
+      },
+      "view_override": {
+        "eye_m": [
+          45.0,
+          3.15,
+          -1.76
+        ],
+        "look_direction_deg": 180.0,
+        "fov_deg": 70.0
+      }
     },
     {
       "unit_code": "BT2-02",
@@ -319,7 +544,32 @@
           -2.0
         ]
       ],
-      "vr360_path": null
+      "vr360_path": null,
+      "focus_camera": {
+        "position_m": [
+          55.0,
+          22.0,
+          22.0
+        ],
+        "target_m": [
+          55.0,
+          4.074,
+          -8.0
+        ],
+        "fov_deg": 45.0,
+        "pitch_deg": 59.14,
+        "bearing_deg": 0.0,
+        "duration_ms": 1000
+      },
+      "view_override": {
+        "eye_m": [
+          55.0,
+          3.15,
+          -1.76
+        ],
+        "look_direction_deg": 180.0,
+        "fov_deg": 70.0
+      }
     },
     {
       "unit_code": "BT2-03",
@@ -338,7 +588,32 @@
           -2.0
         ]
       ],
-      "vr360_path": null
+      "vr360_path": null,
+      "focus_camera": {
+        "position_m": [
+          65.0,
+          22.0,
+          22.0
+        ],
+        "target_m": [
+          65.0,
+          4.074,
+          -8.0
+        ],
+        "fov_deg": 45.0,
+        "pitch_deg": 59.14,
+        "bearing_deg": 0.0,
+        "duration_ms": 1000
+      },
+      "view_override": {
+        "eye_m": [
+          65.0,
+          3.15,
+          -1.76
+        ],
+        "look_direction_deg": 180.0,
+        "fov_deg": 70.0
+      }
     },
     {
       "unit_code": "BT2-04",
@@ -357,7 +632,32 @@
           -2.0
         ]
       ],
-      "vr360_path": null
+      "vr360_path": null,
+      "focus_camera": {
+        "position_m": [
+          75.0,
+          22.0,
+          22.0
+        ],
+        "target_m": [
+          75.0,
+          4.074,
+          -8.0
+        ],
+        "fov_deg": 45.0,
+        "pitch_deg": 59.14,
+        "bearing_deg": 0.0,
+        "duration_ms": 1000
+      },
+      "view_override": {
+        "eye_m": [
+          75.0,
+          3.15,
+          -1.76
+        ],
+        "look_direction_deg": 180.0,
+        "fov_deg": 70.0
+      }
     },
     {
       "unit_code": "BT2-05",
@@ -376,7 +676,32 @@
           14.0
         ]
       ],
-      "vr360_path": null
+      "vr360_path": null,
+      "focus_camera": {
+        "position_m": [
+          45.0,
+          22.0,
+          38.0
+        ],
+        "target_m": [
+          45.0,
+          4.074,
+          8.0
+        ],
+        "fov_deg": 45.0,
+        "pitch_deg": 59.14,
+        "bearing_deg": 0.0,
+        "duration_ms": 1000
+      },
+      "view_override": {
+        "eye_m": [
+          45.0,
+          3.15,
+          14.24
+        ],
+        "look_direction_deg": 180.0,
+        "fov_deg": 70.0
+      }
     },
     {
       "unit_code": "BT2-06",
@@ -395,7 +720,32 @@
           14.0
         ]
       ],
-      "vr360_path": null
+      "vr360_path": null,
+      "focus_camera": {
+        "position_m": [
+          55.0,
+          22.0,
+          38.0
+        ],
+        "target_m": [
+          55.0,
+          4.074,
+          8.0
+        ],
+        "fov_deg": 45.0,
+        "pitch_deg": 59.14,
+        "bearing_deg": 0.0,
+        "duration_ms": 1000
+      },
+      "view_override": {
+        "eye_m": [
+          55.0,
+          3.15,
+          14.24
+        ],
+        "look_direction_deg": 180.0,
+        "fov_deg": 70.0
+      }
     }
   ],
   "sun": {
