@@ -139,8 +139,8 @@ def make_clean_png(width: int, height: int, pattern: str = "ground", arch_style:
                         bay_pos = (fx * 3.0) % 1.0
                         if fl_pos < 0.11:
                             rgb = c_trim
-                        elif 0.76 <= fl_pos <= 0.88 and 0.14 <= bay_pos <= 0.86:
-                            rgb = c_frame if (lx % 4 < 2) else c_trim
+                        elif (0.82 <= fl_pos <= 0.89 if has_dormers else (0.76 <= fl_pos <= 0.88)) and 0.14 <= bay_pos <= 0.86:
+                            rgb = c_trim if has_dormers else (c_frame if (lx % 4 < 2) else c_trim)
                         elif 0.18 <= fl_pos < 0.86 and 0.18 <= bay_pos <= 0.82:
                             if abs(bay_pos - 0.5) < 0.038 or abs(fl_pos - 0.50) < 0.032:
                                 rgb = c_mullion
@@ -186,6 +186,26 @@ def make_clean_png(width: int, height: int, pattern: str = "ground", arch_style:
                 else:
                     if fy < 0.5:
                         rgb = c_cap_a if (ly % 16 != 0) else c_cap_b
+                    elif fy < 0.68:
+                        # Clean Parisian wrought-iron balustrade strip (fine vertical pickets + dark top/bottom rails)
+                        rfy = (fy - 0.5) / 0.18
+                        if rfy < 0.16 or rfy > 0.84:
+                            rgb = (30, 36, 44)
+                        elif (lx % 5) == 0:
+                            rgb = (32, 38, 46)
+                        elif (lx % 5) == 1:
+                            rgb = (54, 62, 74)
+                        else:
+                            rgb = (182, 188, 196)
+                    elif fy < 0.84:
+                        # Clean architectural slate-blue dormer glass with slim central mullion
+                        gfy = (fy - 0.68) / 0.16
+                        if gfy < 0.08 or gfy > 0.92 or fx < 0.08 or fx > 0.92:
+                            rgb = c_frame
+                        elif abs(fx - 0.5) < 0.04 or abs(gfy - 0.52) < 0.04:
+                            rgb = c_mullion
+                        else:
+                            rgb = c_win_b if gfy > 0.54 else c_win_a
                     else:
                         rgb = (148, 104, 68) if (ly % 7 != 0) else (118, 80, 50)
                     raw.extend(rgb)
@@ -488,6 +508,54 @@ class RichGlbBuilder(vb.GlbBuilder):
                     else:
                         uvs.append((ix * uv_scale[0], iy * uv_scale[1]))
                 indices.extend([base, base + 1, base + 2, base, base + 2, base + 3])
+        return positions, normals, uvs, indices
+
+    def mansard_unit_shell_to_mesh_data(
+        self,
+        cx: float,
+        cz: float,
+        bw: float,
+        bd: float,
+        lh: float,
+        roof_h: float,
+        yaw_deg: float = 0.0,
+        ridge_z_ratio: float = 0.72,
+    ) -> tuple[list, list, list, list]:
+        """Vỏ chọn UNIT__ ôm sát thân + mái vát Mansard (10 tam giác <= 12, không nhô hộp vuông)."""
+        c = math.cos(math.radians(yaw_deg)) if abs(yaw_deg) > 1e-6 else 1.0
+        s = math.sin(math.radians(yaw_deg)) if abs(yaw_deg) > 1e-6 else 0.0
+        hx = bw * 0.5
+        hz_eave = bd * 0.5 + 0.26
+        hz_top = (bd * 0.5 + 0.22) * ridge_z_ratio + 0.06
+        y_top = lh + roof_h + 0.08
+
+        def wp(lx: float, ly: float, lz: float) -> tuple[float, float, float]:
+            return (cx + lx * c - lz * s, ly, cz + lx * s + lz * c)
+
+        positions: list[tuple[float, float, float]] = []
+        normals: list[tuple[float, float, float]] = []
+        uvs: list[tuple[float, float]] = []
+        indices: list[int] = []
+
+        def add_quad(p0, p1, p2, p3):
+            ux, uy, uz = p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]
+            vx, vy, vz = p2[0] - p0[0], p2[1] - p0[1], p2[2] - p0[2]
+            nx, ny, nz = uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx
+            ln = math.sqrt(nx * nx + ny * ny + nz * nz) or 1.0
+            nrm = (nx / ln, ny / ln, nz / ln)
+            base = len(positions)
+            for pt, uv in zip((p0, p1, p2, p3), ((0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0))):
+                positions.append(pt)
+                normals.append(nrm)
+                uvs.append(uv)
+            indices.extend([base, base + 1, base + 2, base, base + 2, base + 3])
+
+        # 1. Front wall, 2. Front Mansard slope, 3. Top flat cap, 4. Back Mansard slope, 5. Back wall (10 tris)
+        add_quad(wp(-hx, 0.0, hz_eave), wp(hx, 0.0, hz_eave), wp(hx, lh, hz_eave), wp(-hx, lh, hz_eave))
+        add_quad(wp(-hx, lh, hz_eave), wp(hx, lh, hz_eave), wp(hx, y_top, hz_top), wp(-hx, y_top, hz_top))
+        add_quad(wp(-hx, y_top, hz_top), wp(hx, y_top, hz_top), wp(hx, y_top, -hz_top), wp(-hx, y_top, -hz_top))
+        add_quad(wp(hx, lh, -hz_eave), wp(-hx, lh, -hz_eave), wp(-hx, y_top, -hz_top), wp(hx, y_top, -hz_top))
+        add_quad(wp(hx, 0.0, -hz_eave), wp(-hx, 0.0, -hz_eave), wp(-hx, lh, -hz_eave), wp(hx, lh, -hz_eave))
         return positions, normals, uvs, indices
 
     def node_boxes_uv(
@@ -903,7 +971,9 @@ UV_TOWN_WALL = (0.53, 0.03, 0.97, 0.47)
 UV_SLATE_ROOF = (0.03, 0.53, 0.47, 0.73)
 UV_TERRA_ROOF = (0.03, 0.77, 0.47, 0.97)
 UV_STONE_TRIM = (0.53, 0.53, 0.97, 0.73)
-UV_TEAK_WOOD = (0.53, 0.77, 0.97, 0.97)
+UV_WROUGHT_IRON = (0.53, 0.76, 0.97, 0.83)
+UV_DARK_GLASS = (0.53, 0.85, 0.97, 0.91)
+UV_TEAK_WOOD = (0.53, 0.93, 0.97, 0.98)
 
 
 def _build_detailed_house_mesh(
@@ -928,8 +998,8 @@ def _build_detailed_house_mesh(
         trim_boxes = [
             (hx, 0.18, hz, bw + trim_w_pad, 0.36, bd + 0.36, yaw_deg),
             (hx, min(3.8, lh * 0.27), hz, bw + trim_w_pad, 0.34, bd + 0.68, yaw_deg),
-            (hx, lh * 0.54, hz, bw * (0.94 if contiguous else 0.76), 0.24, bd + 0.84, yaw_deg),
-            (hx, lh * 0.78, hz, bw * (0.94 if contiguous else 0.76), 0.24, bd + 0.84, yaw_deg),
+            (hx, lh * (0.51 if contiguous else 0.54), hz, bw * (0.86 if contiguous else 0.76), 0.18 if contiguous else 0.24, bd + (0.76 if contiguous else 0.84), yaw_deg),
+            (hx, lh * (0.755 if contiguous else 0.78), hz, bw * (0.86 if contiguous else 0.76), 0.18 if contiguous else 0.24, bd + (0.76 if contiguous else 0.84), yaw_deg),
             (hx, lh - 0.14, hz, bw + (0.04 if contiguous else 0.26), 0.38, bd + 0.52, yaw_deg),
         ]
         # 3D architectural pilasters, projecting French balconies, and sculpted Mansard dormers for contiguous Haussmann blocks
@@ -942,6 +1012,7 @@ def _build_detailed_house_mesh(
             roof_h = 2.85 if corner else 2.45
             dormer_boxes = []
             dormer_glass = []
+            balcony_rails = []
             d_offsets = (-0.24, 0.24) if bw >= 4.4 else (0.0,)
             for side_z in (-1.0, 1.0):
                 z_face = side_z * (bd * 0.46)
@@ -951,14 +1022,16 @@ def _build_detailed_house_mesh(
                     dormer_boxes.append((hx + ox, lh + 2.02, hz + oz, min(1.52, bw * 0.38), 0.22, 1.24, yaw_deg))
                     gx, gz = _rot_xz(bw * dx_f, z_face + side_z * 0.44, yaw_deg)
                     dormer_glass.append((hx + gx, lh + 1.10, hz + gz, min(0.86, bw * 0.22), 1.12, 0.32, yaw_deg))
-                # Wrought-iron balcony railings along floors 2 & 3
-                for fl_r in (lh * 0.54 + 0.48, lh * 0.78 + 0.48):
-                    rx, rz = _rot_xz(0.0, side_z * (bd * 0.5 + 0.36), yaw_deg)
-                    dormer_glass.append((hx + rx, fl_r, hz + rz, bw * 0.78, 0.68, 0.10, yaw_deg))
+                # Parisian wrought-iron French balconies on floors 3 & 4 (clean vertical picket balustrade + slim handrail)
+                for fl_slab in (lh * 0.51, lh * 0.755):
+                    rx, rz = _rot_xz(0.0, side_z * (bd * 0.5 + 0.34), yaw_deg)
+                    balcony_rails.append((hx + rx, fl_slab + 0.44, hz + rz, bw * 0.80, 0.72, 0.06, yaw_deg))
+                    balcony_rails.append((hx + rx, fl_slab + 0.82, hz + rz, bw * 0.82, 0.06, 0.10, yaw_deg))
             # Rooftop terrace parapet rim
             trim_boxes.append((hx, lh + roof_h + 0.16, hz, bw * 0.96, 0.34, bd * 0.72, yaw_deg))
             chunks.append(gb.boxes_uv_rect_to_mesh_data(trim_boxes + dormer_boxes, UV_STONE_TRIM))
-            chunks.append(gb.boxes_uv_rect_to_mesh_data(dormer_glass, UV_SLATE_ROOF))
+            chunks.append(gb.boxes_uv_rect_to_mesh_data(dormer_glass, UV_DARK_GLASS))
+            chunks.append(gb.boxes_uv_rect_to_mesh_data(balcony_rails, UV_WROUGHT_IRON))
             chunks.append(gb.pitched_roof_to_mesh_data(
                 hx, lh, hz, bw + 0.04, roof_h, bd + 0.44, yaw_deg=yaw_deg,
                 ridge_x_ratio=0.96, ridge_z_ratio=0.72,
@@ -2099,14 +2172,24 @@ def _build_project_from_behavior(behavior: dict, out_dir: str, cfg: dict | None 
                 "look_direction_deg": look_deg_u,
                 "fov_deg": 70.0,
             }
-            if abs(u_yaw) > 1e-6:
-                shells.append((u["node"], (hx, tot_h / 2.0, hz, lw, tot_h, ld, u_yaw)))
+            is_contig_u = bool(cu.get("contiguous", contiguous_all))
+            if is_contig_u and ukind == "shophouse":
+                bw_u = max(2.2, lw)
+                bd_u = max(4.0, ld - 0.35)
+                shells.append((u["node"], ("mansard", (hx, hz, bw_u, bd_u, lh, roof_extra, u_yaw, 0.72))))
+            elif abs(u_yaw) > 1e-6:
+                shells.append((u["node"], ("box", (hx, tot_h / 2.0, hz, lw, tot_h, ld, u_yaw))))
             else:
-                shells.append((u["node"], (hx, tot_h / 2.0, hz, lw, tot_h, ld)))
+                shells.append((u["node"], ("box", (hx, tot_h / 2.0, hz, lw, tot_h, ld))))
         if house_chunks:
             gb.node_raw_multi_prim(z["node"] + "__MASS", [(gb.merge_mesh_data(house_chunks), m_house_atlas)], parent=grp)
-        for uname, box in shells:
-            gb.node_boxes_uv(uname, [box], m_unit, visible=False, parent=grp)
+        for uname, spec_sh in shells:
+            sh_kind, sh_args = spec_sh
+            if sh_kind == "mansard":
+                m_mesh = gb.mansard_unit_shell_to_mesh_data(*sh_args)
+                gb.node_raw_multi_prim(uname, [(m_mesh, m_unit)], visible=False, parent=grp)
+            else:
+                gb.node_boxes_uv(uname, [sh_args], m_unit, visible=False, parent=grp)
 
     proj_path = os.path.join(out_dir, behavior["assets"]["project"]["path"])
     gb.write(proj_path)
