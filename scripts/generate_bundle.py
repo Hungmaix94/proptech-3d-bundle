@@ -893,13 +893,39 @@ def _build_amenity_layers_for_item(a: dict) -> tuple[list[tuple], list[tuple], l
         struct_raw.append((w * 0.18, 1.2, 0.0, 4.0, 2.4, 0.5))
         accent_raw.append((-w * 0.16, 3.85, 0.0, 3.2, 0.5, 3.2))
     else:  # park-plaza / dome / other
-        accent_raw.append((0.0, 0.06, 0.0, w, 0.12, d))
-        struct_raw.append((0.0, 0.14, 0.0, w * 0.56, 0.16, d * 0.56))
-        water_raw.append((0.0, 0.26, 0.0, w * 0.28, 0.20, d * 0.28))
-        struct_raw.append((0.0, 1.35, 0.0, 1.4, 2.4, 1.4))
-        for sx_m in (-0.32, 0.32):
-            struct_raw.append((w * sx_m, 1.4, -d * 0.28, 3.4, 2.8, 3.4))
-            accent_raw.append((w * sx_m, 2.9, -d * 0.28, 3.9, 0.28, 3.9))
+        style = str(a.get("style") or "").lower()
+        if style == "fountain":
+            r = max(3.5, min(w, d) * 0.48)
+            for rot_i in (0.0, 45.0):
+                # Emitted relative to item yaw via inline boxes below
+                pass
+            accent_raw.append((0.0, 0.05, 0.0, w, 0.10, d))
+            struct_raw.append((0.0, 0.24, 0.0, r * 1.9, 0.42, r * 1.9))
+            water_raw.append((0.0, 0.36, 0.0, r * 1.62, 0.30, r * 1.62))
+            struct_raw.append((0.0, 0.95, 0.0, r * 0.64, 1.15, r * 0.64))
+            water_raw.append((0.0, 1.56, 0.0, r * 0.50, 0.18, r * 0.50))
+            struct_raw.append((0.0, 2.35, 0.0, r * 0.24, 2.1, r * 0.24))
+            accent_raw.append((0.0, 3.55, 0.0, r * 0.32, 0.30, r * 0.32))
+        elif style == "canal":
+            struct_raw.append((0.0, 0.08, 0.0, w, 0.16, d))
+            water_raw.append((0.0, 0.17, 0.0, w * 0.88, 0.12, d * 0.72))
+            for bx_m in (-0.28, 0.28):
+                struct_raw.append((w * bx_m, 0.28, 0.0, 2.8, 0.24, d * 0.96))
+        elif style == "garden":
+            accent_raw.append((0.0, 0.07, 0.0, w, 0.14, d))
+            struct_raw.append((0.0, 0.16, 0.0, w * 0.78, 0.10, 2.8))
+            struct_raw.append((0.0, 0.16, 0.0, 2.8, 0.10, d * 0.78))
+            for sx_m in (-0.28, 0.28):
+                struct_raw.append((w * sx_m, 1.45, 0.0, 3.2, 2.7, 3.2))
+                accent_raw.append((w * sx_m, 2.90, 0.0, 3.8, 0.26, 3.8))
+        else:
+            accent_raw.append((0.0, 0.06, 0.0, w, 0.12, d))
+            struct_raw.append((0.0, 0.14, 0.0, w * 0.56, 0.16, d * 0.56))
+            water_raw.append((0.0, 0.26, 0.0, w * 0.28, 0.20, d * 0.28))
+            struct_raw.append((0.0, 1.35, 0.0, 1.4, 2.4, 1.4))
+            for sx_m in (-0.32, 0.32):
+                struct_raw.append((w * sx_m, 1.4, -d * 0.28, 3.4, 2.8, 3.4))
+                accent_raw.append((w * sx_m, 2.9, -d * 0.28, 3.9, 0.28, 3.9))
     return emit(struct_raw), emit(water_raw), emit(accent_raw)
 
 
@@ -927,28 +953,37 @@ def _build_amenity_pick_aabbs(amenities: list[dict]) -> dict[str, list[list[floa
     return out
 
 
-def _build_tree_boxes(trees: list[dict]) -> tuple[list, list]:
-    trunks, crowns = [], []
+def _build_tree_layers(trees: list[dict]) -> tuple[list, list, list]:
+    trunks, green_crowns, blossom_crowns = [], [], []
     for t in trees:
         px, py, pz = t.get("position_m", [0.0, 0.0, 0.0])
         sc = float(t.get("scale", 1.0))
-        species = t.get("species", "shade-broadleaf")
+        species = str(t.get("species", "shade-broadleaf")).lower()
         if species == "coastal-palm":
             trunks.append((px, py + 2.6 * sc, pz, 0.35 * sc, 5.2 * sc, 0.35 * sc))
             for dx, dz in ((1.1, 0), (-1.1, 0), (0, 1.1), (0, -1.1)):
-                crowns.append((px + dx * sc, py + 5.2 * sc, pz + dz * sc, 2.1 * sc, 0.45 * sc, 0.8 * sc))
+                green_crowns.append((px + dx * sc, py + 5.2 * sc, pz + dz * sc, 2.1 * sc, 0.45 * sc, 0.8 * sc))
         elif species == "mountain-conifer":
             trunks.append((px, py + 1.4 * sc, pz, 0.4 * sc, 2.8 * sc, 0.4 * sc))
-            crowns.append((px, py + 2.9 * sc, pz, 2.6 * sc, 1.8 * sc, 2.6 * sc))
-            crowns.append((px, py + 4.3 * sc, pz, 1.9 * sc, 1.6 * sc, 1.9 * sc))
-            crowns.append((px, py + 5.4 * sc, pz, 1.1 * sc, 1.2 * sc, 1.1 * sc))
+            green_crowns.append((px, py + 2.9 * sc, pz, 2.6 * sc, 1.8 * sc, 2.6 * sc))
+            green_crowns.append((px, py + 4.3 * sc, pz, 1.9 * sc, 1.6 * sc, 1.9 * sc))
+            green_crowns.append((px, py + 5.4 * sc, pz, 1.1 * sc, 1.2 * sc, 1.1 * sc))
         elif species == "ornamental-hedge":
-            crowns.append((px, py + 0.45 * sc, pz, 2.2 * sc, 0.9 * sc, 1.2 * sc))
-        else:  # shade-broadleaf / flowering-tree
+            green_crowns.append((px, py + 0.45 * sc, pz, 2.2 * sc, 0.9 * sc, 1.2 * sc))
+        elif species in ("flowering-tree", "flamboyant", "crimson-blossom", "blossom-tree"):
+            trunks.append((px, py + 1.35 * sc, pz, 0.42 * sc, 2.7 * sc, 0.42 * sc))
+            for dx, dy, dz, sz in ((0, 3.7, 0, 2.6), (-0.95, 3.2, 0.5, 1.8), (0.95, 3.3, -0.45, 1.8), (0.2, 4.2, 0.5, 1.6)):
+                blossom_crowns.append((px + dx * sc, py + dy * sc, pz + dz * sc, sz * sc, sz * 0.80 * sc, sz * sc))
+        else:  # shade-broadleaf
             trunks.append((px, py + 1.3 * sc, pz, 0.42 * sc, 2.6 * sc, 0.42 * sc))
             for dx, dy, dz, sz in ((0, 3.6, 0, 2.4), (-0.9, 3.1, 0.5, 1.7), (0.9, 3.2, -0.4, 1.7), (0.2, 4.1, 0.5, 1.5)):
-                crowns.append((px + dx * sc, py + dy * sc, pz + dz * sc, sz * sc, sz * 0.85 * sc, sz * sc))
-    return trunks, crowns
+                green_crowns.append((px + dx * sc, py + dy * sc, pz + dz * sc, sz * sc, sz * 0.85 * sc, sz * sc))
+    return trunks, green_crowns, blossom_crowns
+
+
+def _build_tree_boxes(trees: list[dict]) -> tuple[list, list]:
+    trunks, green_crowns, blossom_crowns = _build_tree_layers(trees)
+    return trunks, green_crowns + blossom_crowns
 
 
 def _build_floor_shell_boxes(cx: float, cz: float, w: float, d: float, base_m: float, height_m: float) -> tuple[list, list]:
@@ -1262,16 +1297,26 @@ def _default_behavior_skeleton(cfg: dict, with_preview_media: bool = False) -> d
 
     if typology in ("lowrise", "mixed"):
         z_out = []
+        cam_c = cfg.get("camera_center_m") or [0.0, 0.0]
+        pcx_z, pcz_z = float(cam_c[0]), float(cam_c[1])
         for zi, z in enumerate(cfg.get("zones", [])):
             zkey = z["key"]
             cx, cz = z.get("center_m", [(-50.0 + zi * 100.0), 0.0])
             limg = (z.get("layout_image") or f"layouts/{safe_node_id(zkey)}-grid.png") if with_preview_media else None
+            vx_c, vz_c = pcx_z - float(cx), pcz_z - float(cz)
+            vlen_c = math.hypot(vx_c, vz_c)
+            if vlen_c > 5.0:
+                cam_ex = round(float(cx) + (vx_c / vlen_c) * 46.0, 3)
+                cam_ez = round(float(cz) + (vz_c / vlen_c) * 46.0, 3)
+            else:
+                cam_ex, cam_ez = round(float(cx), 3), round(float(cz) + 64.0, 3)
+            max_z_h = max((float((u.get("size_m") or [0, 0, 12.0])[2]) for u in z.get("units", [])), default=12.0)
             z_entry = {
                 "key": zkey,
                 "label": z.get("label") or zkey,
                 "node": f"ZONE__{safe_node_id(zkey)}",
-                "focus_camera": _make_camera_pose([cx, 70.0, cz + 100.0], [cx, 0.0, cz], fov_deg=45.0, duration_ms=1200),
-                "label_anchor_m": [round(cx, 3), 14.0, round(cz, 3)],
+                "focus_camera": _make_camera_pose([cam_ex, round(max(44.0, max_z_h + 30.0), 3), cam_ez], [round(float(cx), 3), round(max_z_h * 0.35, 3), round(float(cz), 3)], fov_deg=45.0, duration_ms=1100),
+                "label_anchor_m": [round(float(cx), 3), round(max(14.0, max_z_h + 3.5), 3), round(float(cz), 3)],
             }
             if limg:
                 z_entry["layout_image"] = limg
@@ -1341,8 +1386,10 @@ def _build_project_from_behavior(behavior: dict, out_dir: str, cfg: dict | None 
     m_am_struct = gb.material([0.92, 0.89, 0.83, 1.0], roughness=0.62)
     m_am_water = gb.material([0.16, 0.68, 0.82, 0.92], roughness=0.18)
     m_am_accent = gb.material([0.28, 0.62, 0.44, 1.0], roughness=0.78)
+    m_plaza = gb.material([0.89, 0.84, 0.75, 1.0], roughness=0.84)
     m_trunk = gb.material([0.42, 0.30, 0.20, 1.0], roughness=0.9)
     m_crown = gb.material([0.24, 0.58, 0.30, 1.0], roughness=0.85)
+    m_blossom = gb.material([0.84, 0.28, 0.24, 1.0], roughness=0.80)
 
     bounds = behavior["camera"]["constraints"]["bounds_m"]
     gw = bounds["max_x"] - bounds["min_x"]
@@ -1385,7 +1432,31 @@ def _build_project_from_behavior(behavior: dict, out_dir: str, cfg: dict | None 
         sw_w = rsx + (0.6 if rsx >= rsz else 2.8)
         sw_d = rsz + (2.8 if rsx >= rsz else 0.6)
         sidewalk_boxes.append((rcx, 0.012, rcz, sw_w, 0.024, sw_d, ryaw) if abs(ryaw) > 1e-6 else (rcx, 0.012, rcz, sw_w, 0.024, sw_d))
-    gb.node_multi_prim("DECOR__internal_road", [(sidewalk_boxes, m_sidewalk, (1, 1), None), (road_boxes, m_road, (1, 1), None)])
+    plaza_boxes: list[tuple] = []
+    if isinstance(cfg, dict) and isinstance(cfg.get("plaza_paving_m"), list):
+        for pp in cfg["plaza_paving_m"]:
+            if not isinstance(pp, dict):
+                continue
+            if pp.get("points_m"):
+                pts = pp["points_m"]
+                pw = float(pp.get("width_m", 10.0))
+                for i in range(len(pts) - 1):
+                    plaza_boxes.append(_road_segment_to_box(pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1], pw, y=0.056, h=0.032))
+            elif pp.get("circle_m") and len(pp["circle_m"]) >= 3:
+                ccx, ccz, crad = float(pp["circle_m"][0]), float(pp["circle_m"][1]), float(pp["circle_m"][2])
+                side_c = crad * 1.82
+                for ang_c in (0.0, 30.0, 60.0):
+                    plaza_boxes.append((ccx, 0.068, ccz, side_c, 0.036, side_c * 0.54, ang_c))
+                    plaza_boxes.append((ccx, 0.068, ccz, side_c * 0.54, 0.036, side_c, ang_c))
+            elif pp.get("center_m") and pp.get("size_m"):
+                ccx, ccz = float(pp["center_m"][0]), float(pp["center_m"][1])
+                csx, csz = float(pp["size_m"][0]), float(pp["size_m"][1])
+                cyaw = float(pp.get("yaw_deg", 0.0))
+                plaza_boxes.append((ccx, 0.058, ccz, csx, 0.034, csz, cyaw) if abs(cyaw) > 1e-6 else (ccx, 0.058, ccz, csx, 0.034, csz))
+    road_parts = [(sidewalk_boxes, m_sidewalk, (1, 1), None), (road_boxes, m_road, (1, 1), None)]
+    if plaza_boxes:
+        road_parts.append((plaza_boxes, m_plaza, (1, 1), None))
+    gb.node_multi_prim("DECOR__internal_road", road_parts)
 
     if isinstance(cfg, dict) and isinstance(cfg.get("decor_buildings_m"), list) and cfg["decor_buildings_m"]:
         decor_chunks: list[tuple[list, list, list, list]] = []
@@ -1404,23 +1475,54 @@ def _build_project_from_behavior(behavior: dict, out_dir: str, cfg: dict | None 
                 sub_w = (bar_len - max(0, n_sub - 1) * 0.45) / float(n_sub)
                 rad_e = math.radians(eff_yaw)
                 tx_d, tz_d = math.cos(rad_e), math.sin(rad_e)
+                nx_d, nz_d = -tz_d, tx_d
                 dk = "shophouse" if dsy >= 14.0 else "townhouse"
-                for si in range(n_sub):
-                    off = -bar_len / 2.0 + sub_w / 2.0 + si * (sub_w + 0.45)
-                    decor_chunks.extend(_build_detailed_house_mesh(
-                        gb, dcx + off * tx_d, dcz + off * tz_d, sub_w, bar_dep + 1.4, dsy, eff_yaw, dk,
-                    ))
+                if bar_dep >= 24.0:
+                    row_dep = (bar_dep - 2.4) / 2.0
+                    for row_s in (-0.5, 0.5):
+                        r_off = row_s * (row_dep + 2.4)
+                        for si in range(n_sub):
+                            off = -bar_len / 2.0 + sub_w / 2.0 + si * (sub_w + 0.45)
+                            decor_chunks.extend(_build_detailed_house_mesh(
+                                gb, dcx + off * tx_d + r_off * nx_d, dcz + off * tz_d + r_off * nz_d,
+                                sub_w, row_dep + 1.0, dsy, eff_yaw, dk,
+                            ))
+                else:
+                    for si in range(n_sub):
+                        off = -bar_len / 2.0 + sub_w / 2.0 + si * (sub_w + 0.45)
+                        decor_chunks.extend(_build_detailed_house_mesh(
+                            gb, dcx + off * tx_d, dcz + off * tz_d, sub_w, bar_dep + 1.4, dsy, eff_yaw, dk,
+                        ))
         if decor_chunks:
             gb.node_raw_multi_prim("DECOR__site_mass", [(gb.merge_mesh_data(decor_chunks), m_house_atlas)])
 
     amenity_src = (cfg or {}).get("amenities") or (behavior.get("amenities") or {}).get("items") or []
-    if amenity_src:
+    land_water = (cfg or {}).get("landscape_water_m") if isinstance(cfg, dict) and isinstance(cfg.get("landscape_water_m"), list) else []
+    if amenity_src or land_water:
         am_s_all, am_w_all, am_c_all = [], [], []
         for a_it in amenity_src:
             sb_l, wb_l, cb_l = _build_amenity_layers_for_item(a_it)
             am_s_all.extend(sb_l)
             am_w_all.extend(wb_l)
             am_c_all.extend(cb_l)
+        for lw_it in land_water:
+            if not isinstance(lw_it, dict):
+                continue
+            if lw_it.get("points_m"):
+                pts = lw_it["points_m"]
+                ww = float(lw_it.get("width_m", 4.5))
+                for i in range(len(pts) - 1):
+                    am_s_all.append(_road_segment_to_box(pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1], ww + 1.4, y=0.09, h=0.10))
+                    am_w_all.append(_road_segment_to_box(pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1], ww, y=0.14, h=0.09))
+            elif lw_it.get("fountain_m") and len(lw_it["fountain_m"]) >= 3:
+                fcx, fcz, fr = float(lw_it["fountain_m"][0]), float(lw_it["fountain_m"][1]), float(lw_it["fountain_m"][2])
+                for rot_f in (0.0, 45.0):
+                    am_s_all.append((fcx, 0.24, fcz, fr * 1.9, 0.44, fr * 1.9, rot_f))
+                    am_w_all.append((fcx, 0.36, fcz, fr * 1.62, 0.34, fr * 1.62, rot_f))
+                am_s_all.append((fcx, 0.95, fcz, fr * 0.62, 1.18, fr * 0.62))
+                am_w_all.append((fcx, 1.56, fcz, fr * 0.48, 0.20, fr * 0.48))
+                am_s_all.append((fcx, 2.40, fcz, fr * 0.22, 2.2, fr * 0.22))
+                am_c_all.append((fcx, 3.60, fcz, fr * 0.30, 0.28, fr * 0.30))
         am_parts = []
         if am_s_all:
             am_parts.append((am_s_all, m_am_struct, (1, 1), None))
@@ -1430,15 +1532,23 @@ def _build_project_from_behavior(behavior: dict, out_dir: str, cfg: dict | None 
             am_parts.append((am_c_all, m_am_accent, (1, 1), None))
         if am_parts:
             gb.node_multi_prim("DECOR__amenities", am_parts)
-        am_aabbs = _build_amenity_pick_aabbs(amenity_src)
-        for item in (behavior.get("amenities") or {}).get("items") or []:
-            k = item.get("key")
-            if k in am_aabbs and not item.get("pick_aabb_m"):
-                item["pick_aabb_m"] = am_aabbs[k]
+        if amenity_src:
+            am_aabbs = _build_amenity_pick_aabbs(amenity_src)
+            for item in (behavior.get("amenities") or {}).get("items") or []:
+                k = item.get("key")
+                if k in am_aabbs and not item.get("pick_aabb_m"):
+                    item["pick_aabb_m"] = am_aabbs[k]
     if cfg and cfg.get("trees"):
-        trunks, crowns = _build_tree_boxes(cfg["trees"])
-        if trunks or crowns:
-            gb.node_multi_prim("DECOR__trees", [(trunks, m_trunk, (1, 1), None), (crowns, m_crown, (1, 1), None)])
+        trunks, green_crowns, blossom_crowns = _build_tree_layers(cfg["trees"])
+        tree_parts = []
+        if trunks:
+            tree_parts.append((trunks, m_trunk, (1, 1), None))
+        if green_crowns:
+            tree_parts.append((green_crowns, m_crown, (1, 1), None))
+        if blossom_crowns:
+            tree_parts.append((blossom_crowns, m_blossom, (1, 1), None))
+        if tree_parts:
+            gb.node_multi_prim("DECOR__trees", tree_parts)
 
     cfg_buildings = {b["key"]: b for b in (cfg or {}).get("buildings", []) if isinstance(b, dict)}
     cfg_zones = {z["key"]: z for z in (cfg or {}).get("zones", []) if isinstance(z, dict)}
@@ -1567,6 +1677,8 @@ def _build_project_from_behavior(behavior: dict, out_dir: str, cfg: dict | None 
                     ]
                     gb.node_flat_polygon(u["node"], quad, y_top_slab, m_unit, visible=False, parent=fn)
 
+    cam_c_proj = (cfg or {}).get("camera_center_m") or [gcx, gcz]
+    pcx_proj, pcz_proj = float(cam_c_proj[0]), float(cam_c_proj[1])
     for z in behavior.get("zones", []):
         cx, _, cz = z.get("label_anchor_m", [0.0, 0.0, 0.0])
         lots = units_by_zone.get(z["key"], [])
@@ -1599,19 +1711,26 @@ def _build_project_from_behavior(behavior: dict, out_dir: str, cfg: dict | None 
             house_chunks.extend(_build_detailed_house_mesh(gb, hx, hz, lw, ld, lh, u_yaw, ukind))
             roof_extra = 2.2 if ukind in ("shophouse", "villa") else 1.9
             tot_h = lh + roof_extra
-            fx_u, fz_u = _rot_xz(0.0, 1.0, u_yaw)
+            f_sign = float(cu.get("front_sign", 0.0))
+            if abs(f_sign) > 0.1:
+                fx_u, fz_u = _rot_xz(0.0, 1.0 if f_sign > 0 else -1.0, u_yaw)
+            else:
+                fx_p, fz_p = _rot_xz(0.0, 1.0, u_yaw)
+                dot_in = fx_p * (pcx_proj - hx) + fz_p * (pcz_proj - hz)
+                fx_u, fz_u = (fx_p, fz_p) if dot_in >= 0.0 else (-fx_p, -fz_p)
+            tx_u, tz_u = _rot_xz(1.0, 0.0, u_yaw)
             look_deg_u = round(math.degrees(math.atan2(fx_u, -fz_u)) % 360.0, 2)
             u["focus_camera"] = _make_camera_pose(
-                [round(hx + fx_u * 30.0, 3), round(max(22.0, tot_h + 10.0), 3), round(hz + fz_u * 30.0, 3)],
+                [round(hx + fx_u * 26.0 + tx_u * 8.0, 3), round(max(20.0, tot_h + 9.0), 3), round(hz + fz_u * 26.0 + tz_u * 8.0, 3)],
                 [round(hx, 3), round(tot_h * 0.42, 3), round(hz, 3)],
                 fov_deg=45.0,
                 duration_ms=1000,
             )
             u["view_override"] = {
                 "eye_m": [
-                    round(hx + fx_u * (ld * 0.52), 3),
-                    round(min(4.8, max(2.2, lh * 0.42)), 3),
-                    round(hz + fz_u * (ld * 0.52), 3),
+                    round(hx + fx_u * (ld * 0.56), 3),
+                    round(min(7.2, max(4.2, lh * 0.44)), 3),
+                    round(hz + fz_u * (ld * 0.56), 3),
                 ],
                 "look_direction_deg": look_deg_u,
                 "fov_deg": 70.0,
@@ -2081,6 +2200,8 @@ def _layout_zone_strip(zk: str, zu: list[dict], spec: dict) -> dict:
         u_copy["center_m"] = [ux, uz]
         u_copy["size_m"] = [lw, ld, lh]
         u_copy["yaw_deg"] = yaw_deg
+        if u_rows >= 2:
+            u_copy["front_sign"] = -1.0 if ur == 0 else 1.0
         placed_units.append(u_copy)
 
     default_lbl = f"Khu Biệt thự {zk}" if zk.startswith("BT") else (f"Khu Shophouse {zk}" if zk.startswith("SH") else f"Phân khu {zk}")
@@ -2309,10 +2430,40 @@ def _cfg_from_intake_dir(intake_dir: str) -> dict:
                 cfg["road_segments_m"] = site_plan["road_segments_m"]
             if isinstance(site_plan.get("road_boxes_m"), list):
                 cfg["road_boxes_m"] = site_plan["road_boxes_m"]
+            if isinstance(site_plan.get("plaza_paving_m"), list):
+                cfg["plaza_paving_m"] = site_plan["plaza_paving_m"]
+            if isinstance(site_plan.get("landscape_water_m"), list):
+                cfg["landscape_water_m"] = site_plan["landscape_water_m"]
             if isinstance(site_plan.get("decor_buildings_m"), list):
                 cfg["decor_buildings_m"] = site_plan["decor_buildings_m"]
             if isinstance(site_plan.get("trees"), list):
                 cfg["trees"] = site_plan["trees"]
+            if isinstance(site_plan.get("amenities"), list) and site_plan["amenities"]:
+                sp_am = []
+                for ai, am in enumerate(site_plan["amenities"]):
+                    if not isinstance(am, dict):
+                        continue
+                    alabel = str(am.get("label") or am.get("name") or f"Amenity {ai + 1}").strip()
+                    akey = safe_node_id(am.get("key") or f"am-{ai + 1}").lower()
+                    sp_item = {
+                        "key": akey,
+                        "label": alabel,
+                        "kind": str(am.get("kind") or _infer_amenity_kind(alabel)),
+                        "position_m": [float(v) for v in (am.get("position_m") or [0.0, 0.0, 0.0])],
+                        "size_m": [float(v) for v in (am.get("size_m") or [16.0, 12.0, 2.5])],
+                        "order": int(am.get("order", ai + 1)),
+                        "priority": int(am.get("priority", 1 if ai < 3 else 2)),
+                    }
+                    if am.get("yaw_deg") is not None:
+                        sp_item["yaw_deg"] = float(am["yaw_deg"])
+                    if am.get("style"):
+                        sp_item["style"] = str(am["style"])
+                    if am.get("description"):
+                        sp_item["description"] = str(am["description"])
+                    sp_am.append(sp_item)
+                if sp_am:
+                    cfg["amenities"] = sp_am
+                    amenities_cfg = sp_am
             am_layout = site_plan.get("amenities_layout")
             if isinstance(am_layout, list) and amenities_cfg:
                 for ai, am_item in enumerate(amenities_cfg):

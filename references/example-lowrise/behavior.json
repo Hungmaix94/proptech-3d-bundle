@@ -13,8 +13,8 @@
   "assets": {
     "project": {
       "path": "project.glb",
-      "sha256": "046e1199046719f85391e8ba9e77295f2a3ab0a8fb17335c134b4f156986f252",
-      "bytes": 127472,
+      "sha256": "0079f9dcb707110c3efe7bc87d1f455d80c16ba6ec53073399e68fcb39b5eea1",
+      "bytes": 127720,
       "triangles": 1524
     },
     "context": {
@@ -151,9 +151,9 @@
       "vr360_path": null,
       "focus_camera": {
         "position_m": [
-          -75.0,
-          22.0,
-          22.0
+          -67.0,
+          20.0,
+          18.0
         ],
         "target_m": [
           -75.0,
@@ -161,15 +161,15 @@
           -8.0
         ],
         "fov_deg": 45.0,
-        "pitch_deg": 58.96,
-        "bearing_deg": 0.0,
+        "pitch_deg": 59.46,
+        "bearing_deg": 342.9,
         "duration_ms": 1000
       },
       "view_override": {
         "eye_m": [
           -75.0,
-          3.15,
-          -1.76
+          4.2,
+          -1.28
         ],
         "look_direction_deg": 180.0,
         "fov_deg": 70.0
@@ -195,9 +195,9 @@
       "vr360_path": null,
       "focus_camera": {
         "position_m": [
-          -65.0,
-          22.0,
-          22.0
+          -57.0,
+          20.0,
+          18.0
         ],
         "target_m": [
           -65.0,
@@ -205,15 +205,15 @@
           -8.0
         ],
         "fov_deg": 45.0,
-        "pitch_deg": 58.96,
-        "bearing_deg": 0.0,
+        "pitch_deg": 59.46,
+        "bearing_deg": 342.9,
         "duration_ms": 1000
       },
       "view_override": {
         "eye_m": [
           -65.0,
-          3.15,
-          -1.76
+          4.2,
+          -1.28
         ],
         "look_direction_deg": 180.0,
         "fov_deg": 70.0
@@ -239,9 +239,9 @@
       "vr360_path": null,
       "focus_camera": {
         "position_m": [
-          -55.0,
-          22.0,
-          22.0
+          -47.0,
+          20.0,
+          18.0
         ],
         "target_m": [
           -55.0,
@@ -249,15 +249,15 @@
           -8.0
         ],
         "fov_deg": 45.0,
-        "pitch_deg": 58.96,
-        "bearing_deg": 0.0,
+        "pitch_deg": 59.46,
+        "bearing_deg": 342.9,
         "duration_ms": 1000
       },
       "view_override": {
         "eye_m": [
           -55.0,
-          3.15,
-          -1.76
+          4.2,
+          -1.28
         ],
         "look_direction_deg": 180.0,
         "fov_deg": 70.0
@@ -283,9 +283,9 @@
       "vr360_path": null,
       "focus_camera": {
         "position_m": [
-          -45.0,
-          22.0,
-          22.0
+          -37.0,
+          20.0,
+          18.0
         ],
         "target_m": [
           -45.0,
@@ -293,15 +293,15 @@
           -8.0
         ],
         "fov_deg": 45.0,
-        "pitch_deg": 58.96,
-        "bearing_deg": 0.0,
+        "pitch_deg": 59.46,
+        "bearing_deg": 342.9,
         "duration_ms": 1000
       },
       "view_override": {
         "eye_m": [
           -45.0,
-          3.15,
-          -1.76
+          4.2,
+          -1.28
         ],
         "look_direction_deg": 180.0,
         "fov_deg": 70.0
@@ -327,9 +327,9 @@
       "vr360_path": null,
       "focus_camera": {
         "position_m": [
-          -75.0,
-          22.0,
-          38.0
+          -67.0,
+          20.0,
+          -18.0
         ],
         "target_m": [
           -75.0,
@@ -337,17 +337,17 @@
           8.0
         ],
         "fov_deg": 45.0,
-        "pitch_deg": 58.96,
-        "bearing_deg": 0.0,
+        "pitch_deg": 59.46,
+        "bearing_deg": 197.1,
         "duration_ms": 1000
       },
       "view_override": {
         "eye_m": [
           -75.0,
-          3.15,
-          14.24
+          4.2,
+          1.28
         ],
-        "look_direction_deg": 180.0,
+        "look_direction_deg": 0.0,
         "fov_deg": 70.0
       }
     },
@@ -371,9 +371,9 @@
       "vr360_path": null,
       "focus_camera": {
         "position_m": [
-          -65.0,
-          22.0,
-          38.0
+          -57.0,
+          20.0,
+          -18.0
         ],
         "target_m": [
           -65.0,
@@ -381,17 +381,17 @@
           8.0
         ],
         "fov_deg": 45.0,
-        "pitch_deg": 58.96,
-        "bearing_deg": 0.0,
+        "pitch_deg": 59.46,
+        "bearing_deg": 197.1,
         "duration_ms": 1000
       },
       "view_override": {
         "eye_m": [
           -65.0,
-          3.15,
-          14.24
+          4.2,
+          1.28
         ],
-        "look_direction_deg": 180.0,
+        "look_direction_deg": 0.0,
         "fov_deg": 70.0
       }
     },
@@ -415,9 +415,9 @@
       "vr360_path": null,
       "focus_camera": {
         "position_m": [
-          -55.0,
-          22.0,
-          38.0
+          -47.0,
+          20.0,
+          -18.0
         ],
         "target_m": [
           -55.0,
@@ -425,17 +425,17 @@
           8.0
         ],
         "fov_deg": 45.0,
-        "pitch_deg": 58.96,
-        "bearing_deg": 0.0,
+        "pitch_deg": 59.46,
+        "bearing_deg": 197.1,
         "duration_ms": 1000
       },
       "view_override": {
         "eye_m": [
           -55.0,
-          3.15,
-          14.24
+          4.2,
+          1.28
         ],
-        "look_direction_deg": 180.0,
+        "look_direction_deg": 0.0,
         "fov_deg": 70.0
       }
     },
@@ -459,9 +459,9 @@
       "vr360_path": null,
       "focus_camera": {
         "position_m": [
-          -45.0,
-          22.0,
-          38.0
+          -37.0,
+          20.0,
+          -18.0
         ],
         "target_m": [
           -45.0,
@@ -469,17 +469,17 @@
           8.0
         ],
         "fov_deg": 45.0,
-        "pitch_deg": 58.96,
-        "bearing_deg": 0.0,
+        "pitch_deg": 59.46,
+        "bearing_deg": 197.1,
         "duration_ms": 1000
       },
       "view_override": {
         "eye_m": [
           -45.0,
-          3.15,
-          14.24
+          4.2,
+          1.28
         ],
-        "look_direction_deg": 180.0,
+        "look_direction_deg": 0.0,
         "fov_deg": 70.0
       }
     },
@@ -503,9 +503,9 @@
       "vr360_path": null,
       "focus_camera": {
         "position_m": [
-          45.0,
-          22.0,
-          22.0
+          53.0,
+          20.0,
+          18.0
         ],
         "target_m": [
           45.0,
@@ -513,15 +513,15 @@
           -8.0
         ],
         "fov_deg": 45.0,
-        "pitch_deg": 59.14,
-        "bearing_deg": 0.0,
+        "pitch_deg": 59.65,
+        "bearing_deg": 342.9,
         "duration_ms": 1000
       },
       "view_override": {
         "eye_m": [
           45.0,
-          3.15,
-          -1.76
+          4.2,
+          -1.28
         ],
         "look_direction_deg": 180.0,
         "fov_deg": 70.0
@@ -547,9 +547,9 @@
       "vr360_path": null,
       "focus_camera": {
         "position_m": [
-          55.0,
-          22.0,
-          22.0
+          63.0,
+          20.0,
+          18.0
         ],
         "target_m": [
           55.0,
@@ -557,15 +557,15 @@
           -8.0
         ],
         "fov_deg": 45.0,
-        "pitch_deg": 59.14,
-        "bearing_deg": 0.0,
+        "pitch_deg": 59.65,
+        "bearing_deg": 342.9,
         "duration_ms": 1000
       },
       "view_override": {
         "eye_m": [
           55.0,
-          3.15,
-          -1.76
+          4.2,
+          -1.28
         ],
         "look_direction_deg": 180.0,
         "fov_deg": 70.0
@@ -591,9 +591,9 @@
       "vr360_path": null,
       "focus_camera": {
         "position_m": [
-          65.0,
-          22.0,
-          22.0
+          73.0,
+          20.0,
+          18.0
         ],
         "target_m": [
           65.0,
@@ -601,15 +601,15 @@
           -8.0
         ],
         "fov_deg": 45.0,
-        "pitch_deg": 59.14,
-        "bearing_deg": 0.0,
+        "pitch_deg": 59.65,
+        "bearing_deg": 342.9,
         "duration_ms": 1000
       },
       "view_override": {
         "eye_m": [
           65.0,
-          3.15,
-          -1.76
+          4.2,
+          -1.28
         ],
         "look_direction_deg": 180.0,
         "fov_deg": 70.0
@@ -635,9 +635,9 @@
       "vr360_path": null,
       "focus_camera": {
         "position_m": [
-          75.0,
-          22.0,
-          22.0
+          83.0,
+          20.0,
+          18.0
         ],
         "target_m": [
           75.0,
@@ -645,15 +645,15 @@
           -8.0
         ],
         "fov_deg": 45.0,
-        "pitch_deg": 59.14,
-        "bearing_deg": 0.0,
+        "pitch_deg": 59.65,
+        "bearing_deg": 342.9,
         "duration_ms": 1000
       },
       "view_override": {
         "eye_m": [
           75.0,
-          3.15,
-          -1.76
+          4.2,
+          -1.28
         ],
         "look_direction_deg": 180.0,
         "fov_deg": 70.0
@@ -679,9 +679,9 @@
       "vr360_path": null,
       "focus_camera": {
         "position_m": [
-          45.0,
-          22.0,
-          38.0
+          53.0,
+          20.0,
+          -18.0
         ],
         "target_m": [
           45.0,
@@ -689,17 +689,17 @@
           8.0
         ],
         "fov_deg": 45.0,
-        "pitch_deg": 59.14,
-        "bearing_deg": 0.0,
+        "pitch_deg": 59.65,
+        "bearing_deg": 197.1,
         "duration_ms": 1000
       },
       "view_override": {
         "eye_m": [
           45.0,
-          3.15,
-          14.24
+          4.2,
+          1.28
         ],
-        "look_direction_deg": 180.0,
+        "look_direction_deg": 0.0,
         "fov_deg": 70.0
       }
     },
@@ -723,9 +723,9 @@
       "vr360_path": null,
       "focus_camera": {
         "position_m": [
-          55.0,
-          22.0,
-          38.0
+          63.0,
+          20.0,
+          -18.0
         ],
         "target_m": [
           55.0,
@@ -733,17 +733,17 @@
           8.0
         ],
         "fov_deg": 45.0,
-        "pitch_deg": 59.14,
-        "bearing_deg": 0.0,
+        "pitch_deg": 59.65,
+        "bearing_deg": 197.1,
         "duration_ms": 1000
       },
       "view_override": {
         "eye_m": [
           55.0,
-          3.15,
-          14.24
+          4.2,
+          1.28
         ],
-        "look_direction_deg": 180.0,
+        "look_direction_deg": 0.0,
         "fov_deg": 70.0
       }
     }

@@ -1,6 +1,6 @@
 ---
 name: proptech-3d-bundle
-version: 1.6.1
+version: 1.7.0
 license: MIT
 description: Use when creating, normalizing, packaging, or validating 3D real-estate bundles (project.glb, context.glb, behavior.json, CMS zip), 3D amenities, floor hover/cut interactions, sky, foliage, and WebGL tiers for PropTech Web and Flutter native. Kích hoạt khi tạo mô hình 3D dự án, tiện ích nội khu, hover/cắt tầng, đóng gói zip CMS hoặc lint đầu vào/đầu ra gói 3D.
 ---
@@ -29,7 +29,7 @@ python3 scripts/lint_io.py output <out_dir> --input <intake_dir> --strict
 
 Mỗi phát hiện của `lint_io.py` có `agent_fix_hint` (`INPUT_NON_PROD_SOURCE`, `INPUT_COORD_LOW_PRECISION`, `OUTPUT_PARCEL_CROSSES_TRUNK_ROAD`, `OUTPUT_CONTEXT_SYNTHETIC_SLAB`, `OUTPUT_LOWRISE_UNIT_CAMERA_MISSING`); thiếu dữ liệu có `ask_user_prompt`: hỏi người dùng, không tự bịa. Hỗ trợ `--fix` cho metadata tất định.
 
-Quy tắc cốt lõi: tên node `[A-Za-z0-9_-]` nối bằng `__`; ẩn `FLOOR__`, `UNIT__` bằng `extras.visible=false`, không ẩn `DECOR__`, `CONTEXT__`; tối đa 50 draw call; kiến trúc v1.6 dựng mái dốc/mansard, kính tầng trệt, ban công, khối đế, vỉa hè, vân `512x512` và cảnh quan nhà/cây ven đường OSM thật (`parcel_polygon_m`, `site_plan.json`, cấm mảng vuông giả); trục cao tầng xuất `footprint_xz_m` + `floor_keys`; tiện ích có `focus_camera` + `pick_aabb_m`; tầng hết hàng báo hết hàng, không cắt tầng. Viewer v1.6: ẩn tiện ích khuất sau tòa; khối căn bám CAD (`0.75m`/`0.95m`); life layer `castShadow = false`, zero cấp phát; tải 2 chặng (`project.glb` trước, `context.glb` sau).
+Quy tắc cốt lõi: tên node `[A-Za-z0-9_-]` nối bằng `__`; ẩn `FLOOR__`, `UNIT__` bằng `extras.visible=false`, không ẩn `DECOR__`, `CONTEXT__`; tối đa 50 draw call; v1.7 dựng mái dốc/mansard, vỉa hè, quảng trường (`plaza_paving_m`), đài phun/kênh nước (`landscape_water_m`), cây hoa đỏ & bóng mát, cảnh quan OSM thật (`parcel_polygon_m`, `site_plan.json`); camera thấp tầng hướng ra đường/quảng trường thoáng; trục cao tầng có `footprint_xz_m` + `floor_keys`; tiện ích có `focus_camera` + `pick_aabb_m`; tầng hết hàng không cắt tầng. Viewer v1.7: ẩn tiện ích khuất, nhãn phân khu + màu trạng thái thấp tầng, khối căn bám CAD, tải 2 chặng (`project.glb` trước, `context.glb` sau).
 
 ## Output Contract (A1 Core 3-File Bundle)
 

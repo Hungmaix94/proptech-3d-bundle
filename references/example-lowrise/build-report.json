@@ -1,6 +1,6 @@
 {
   "slug": "example-lowrise",
-  "generated_at": "2026-12-10T06:16:36.687555+00:00",
+  "generated_at": "2026-12-10T08:20:15.070372+00:00",
   "with_preview_media": false,
   "unit_count": 14,
   "building_count": 0,
@@ -8,7 +8,7 @@
   "created_images": [],
   "measurements": {
     "project": {
-      "bytes": 127472,
+      "bytes": 127720,
       "triangles": 1524,
       "draw_calls_visible": 8,
       "nodes": 21,
@@ -36,6 +36,6 @@
     "context.glb",
     "project.glb"
   ],
-  "zip_bytes": 37311,
+  "zip_bytes": 37355,
   "validation_ok": true
 }
