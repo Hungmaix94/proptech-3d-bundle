@@ -623,6 +623,85 @@ class RichGlbBuilder(vb.GlbBuilder):
             indices = [0, 1, 2, 0, 2, 3, 4, 6, 5, 4, 7, 6]
         return positions, normals, uvs, indices
 
+    def sphere_to_mesh_data(
+        self,
+        cx: float,
+        cy: float,
+        cz: float,
+        rx: float,
+        ry: float,
+        rz: float,
+        segs: int = 8,
+        rings: int = 5,
+        hemi: bool = False,
+    ) -> tuple[list, list, list, list]:
+        """Sinh hình cầu / ellipsoid hoặc bán cầu mượt (pháp tuyến trơn) bằng stdlib."""
+        positions, normals, uvs, indices = [], [], [], []
+        max_phi = (math.pi * 0.5) if hemi else math.pi
+        for r in range(rings + 1):
+            v = r / float(rings)
+            phi = v * max_phi
+            sp, cp = math.sin(phi), math.cos(phi)
+            for s in range(segs + 1):
+                u = s / float(segs)
+                theta = u * math.tau
+                st, ct = math.sin(theta), math.cos(theta)
+                nx, ny, nz = sp * ct, cp, sp * st
+                positions.append((cx + rx * nx, cy + ry * ny, cz + rz * nz))
+                nl = math.hypot(nx / max(1e-5, rx), math.hypot(ny / max(1e-5, ry), nz / max(1e-5, rz))) or 1.0
+                normals.append((nx / max(1e-5, rx) / nl, ny / max(1e-5, ry) / nl, nz / max(1e-5, rz) / nl))
+                uvs.append((u, v))
+        stride = segs + 1
+        for r in range(rings):
+            for s in range(segs):
+                a = r * stride + s
+                b = a + 1
+                c = a + stride
+                d = c + 1
+                indices.extend([a, b, c, b, d, c])
+        return positions, normals, uvs, indices
+
+    def cylinder_to_mesh_data(
+        self,
+        cx: float,
+        y0: float,
+        y1: float,
+        cz: float,
+        r0: float,
+        r1: float,
+        segs: int = 10,
+        cap_top: bool = True,
+    ) -> tuple[list, list, list, list]:
+        """Sinh trụ tròn/thuôn mượt (thân cây, hồ tròn, bệ đài phun nước)."""
+        positions, normals, uvs, indices = [], [], [], []
+        for s in range(segs + 1):
+            u = s / float(segs)
+            th = u * math.tau
+            ct, st = math.cos(th), math.sin(th)
+            positions.append((cx + r0 * ct, y0, cz + r0 * st))
+            normals.append((ct, 0.0, st))
+            uvs.append((u, 0.0))
+            positions.append((cx + r1 * ct, y1, cz + r1 * st))
+            normals.append((ct, 0.0, st))
+            uvs.append((u, 1.0))
+        for s in range(segs):
+            a = s * 2
+            indices.extend([a, a + 1, a + 2, a + 1, a + 3, a + 2])
+        if cap_top and r1 > 1e-4:
+            center_i = len(positions)
+            positions.append((cx, y1, cz))
+            normals.append((0.0, 1.0, 0.0))
+            uvs.append((0.5, 0.5))
+            ring_start = len(positions)
+            for s in range(segs):
+                th = (s / float(segs)) * math.tau
+                positions.append((cx + r1 * math.cos(th), y1, cz + r1 * math.sin(th)))
+                normals.append((0.0, 1.0, 0.0))
+                uvs.append((0.5 + 0.5 * math.cos(th), 0.5 + 0.5 * math.sin(th)))
+            for s in range(segs):
+                indices.extend([center_i, ring_start + ((s + 1) % segs), ring_start + s])
+        return positions, normals, uvs, indices
+
     def merge_mesh_data(self, chunks: list[tuple[list, list, list, list]]) -> tuple[list, list, list, list]:
         pos, nrm, uvs, idx = [], [], [], []
         for cp, cn, cu, ci in chunks:
@@ -837,6 +916,7 @@ def _build_detailed_house_mesh(
     yaw_deg: float,
     kind: str,
     contiguous: bool = False,
+    corner: bool = False,
 ) -> list[tuple[list, list, list, list]]:
     chunks: list[tuple[list, list, list, list]] = []
     k = (kind or "townhouse").lower()
@@ -846,18 +926,57 @@ def _build_detailed_house_mesh(
         chunks.append(gb.boxes_uv_rect_to_mesh_data([(hx, lh / 2.0, hz, bw, lh, bd, yaw_deg)], UV_SHOP_WALL, top_uv_rect=UV_STONE_TRIM))
         trim_w_pad = 0.02 if contiguous else 0.22
         trim_boxes = [
-            (hx, 0.18, hz, bw + trim_w_pad, 0.36, bd + 0.32, yaw_deg),
-            (hx, min(3.8, lh * 0.27), hz, bw + trim_w_pad, 0.30, bd + 0.56, yaw_deg),
-            (hx, lh * 0.54, hz, bw * (0.94 if contiguous else 0.76), 0.22, bd + 0.62, yaw_deg),
-            (hx, lh * 0.78, hz, bw * (0.94 if contiguous else 0.76), 0.22, bd + 0.62, yaw_deg),
-            (hx, lh - 0.14, hz, bw + (0.04 if contiguous else 0.26), 0.32, bd + 0.38, yaw_deg),
+            (hx, 0.18, hz, bw + trim_w_pad, 0.36, bd + 0.36, yaw_deg),
+            (hx, min(3.8, lh * 0.27), hz, bw + trim_w_pad, 0.34, bd + 0.68, yaw_deg),
+            (hx, lh * 0.54, hz, bw * (0.94 if contiguous else 0.76), 0.24, bd + 0.84, yaw_deg),
+            (hx, lh * 0.78, hz, bw * (0.94 if contiguous else 0.76), 0.24, bd + 0.84, yaw_deg),
+            (hx, lh - 0.14, hz, bw + (0.04 if contiguous else 0.26), 0.38, bd + 0.52, yaw_deg),
         ]
-        chunks.append(gb.boxes_uv_rect_to_mesh_data(trim_boxes, UV_STONE_TRIM))
-        chunks.append(gb.pitched_roof_to_mesh_data(
-            hx, lh, hz, bw + (0.04 if contiguous else 0.34), 2.35 if contiguous else 2.05, bd + 0.36, yaw_deg=yaw_deg,
-            ridge_x_ratio=0.96 if contiguous else 0.88, ridge_z_ratio=0.72 if contiguous else 0.66,
-            uv_rect=UV_SLATE_ROOF, cap_uv_rect=UV_STONE_TRIM,
-        ))
+        # 3D architectural pilasters, projecting French balconies, and sculpted Mansard dormers for contiguous Haussmann blocks
+        if contiguous:
+            # Corner pilasters on both facades separating bays
+            for px_f in (-0.48, 0.48):
+                ox, oz = _rot_xz(bw * px_f, 0.0, yaw_deg)
+                trim_boxes.append((hx + ox, lh * 0.5, hz + oz, 0.34, lh, bd + 0.42, yaw_deg))
+            # Sculpted 3D Mansard dormer frames protruding on both front & back roof slopes
+            roof_h = 2.85 if corner else 2.45
+            dormer_boxes = []
+            dormer_glass = []
+            d_offsets = (-0.24, 0.24) if bw >= 4.4 else (0.0,)
+            for side_z in (-1.0, 1.0):
+                z_face = side_z * (bd * 0.46)
+                for dx_f in d_offsets:
+                    ox, oz = _rot_xz(bw * dx_f, z_face, yaw_deg)
+                    dormer_boxes.append((hx + ox, lh + 1.15, hz + oz, min(1.35, bw * 0.34), 1.65, 1.10, yaw_deg))
+                    dormer_boxes.append((hx + ox, lh + 2.02, hz + oz, min(1.52, bw * 0.38), 0.22, 1.24, yaw_deg))
+                    gx, gz = _rot_xz(bw * dx_f, z_face + side_z * 0.44, yaw_deg)
+                    dormer_glass.append((hx + gx, lh + 1.10, hz + gz, min(0.86, bw * 0.22), 1.12, 0.32, yaw_deg))
+                # Wrought-iron balcony railings along floors 2 & 3
+                for fl_r in (lh * 0.54 + 0.48, lh * 0.78 + 0.48):
+                    rx, rz = _rot_xz(0.0, side_z * (bd * 0.5 + 0.36), yaw_deg)
+                    dormer_glass.append((hx + rx, fl_r, hz + rz, bw * 0.78, 0.68, 0.10, yaw_deg))
+            # Rooftop terrace parapet rim
+            trim_boxes.append((hx, lh + roof_h + 0.16, hz, bw * 0.96, 0.34, bd * 0.72, yaw_deg))
+            chunks.append(gb.boxes_uv_rect_to_mesh_data(trim_boxes + dormer_boxes, UV_STONE_TRIM))
+            chunks.append(gb.boxes_uv_rect_to_mesh_data(dormer_glass, UV_SLATE_ROOF))
+            chunks.append(gb.pitched_roof_to_mesh_data(
+                hx, lh, hz, bw + 0.04, roof_h, bd + 0.44, yaw_deg=yaw_deg,
+                ridge_x_ratio=0.96, ridge_z_ratio=0.72,
+                uv_rect=UV_SLATE_ROOF, cap_uv_rect=UV_STONE_TRIM,
+            ))
+            if corner:
+                chunks.append(gb.pitched_roof_to_mesh_data(
+                    hx, lh + roof_h, hz, bw * 0.76, 1.35, bd * 0.62, yaw_deg=yaw_deg,
+                    ridge_x_ratio=0.42, ridge_z_ratio=0.42,
+                    uv_rect=UV_SLATE_ROOF, cap_uv_rect=UV_STONE_TRIM,
+                ))
+        else:
+            chunks.append(gb.boxes_uv_rect_to_mesh_data(trim_boxes, UV_STONE_TRIM))
+            chunks.append(gb.pitched_roof_to_mesh_data(
+                hx, lh, hz, bw + 0.34, 2.05, bd + 0.36, yaw_deg=yaw_deg,
+                ridge_x_ratio=0.88, ridge_z_ratio=0.66,
+                uv_rect=UV_SLATE_ROOF, cap_uv_rect=UV_STONE_TRIM,
+            ))
     elif k == "villa":
         bw = max(3.6, lw - 1.1)
         bd = max(5.0, ld - 2.0)
@@ -1037,6 +1156,107 @@ def _build_amenity_pick_aabbs(amenities: list[dict]) -> dict[str, list[list[floa
         if aabb:
             out[str(key)] = aabb
     return out
+
+
+def _build_tree_meshes(gb: RichGlbBuilder, trees: list[dict]) -> tuple[list, list, list, list]:
+    """Dựng tán cây đa diện cầu mượt + thân trụ thuôn mượt (thay khối hộp vuông Minecraft)."""
+    trunk_chunks, green_chunks, blossom_chunks, purple_chunks = [], [], [], []
+    for t in trees:
+        px, py, pz = t.get("position_m", [0.0, 0.0, 0.0])
+        sc = float(t.get("scale", 1.0))
+        species = str(t.get("species", "shade-broadleaf")).lower()
+        if species == "coastal-palm":
+            trunk_chunks.append(gb.cylinder_to_mesh_data(px, py, py + 3.0 * sc, pz, 0.26 * sc, 0.20 * sc, segs=6, cap_top=False))
+            trunk_chunks.append(gb.cylinder_to_mesh_data(px + 0.12 * sc, py + 2.9 * sc, py + 5.8 * sc, pz, 0.20 * sc, 0.14 * sc, segs=6))
+            frond_boxes = []
+            for fi in range(6):
+                ang = fi * 60.0
+                fx, fz = _rot_xz(1.45 * sc, 0.0, ang)
+                frond_boxes.append((px + 0.12 * sc + fx, py + 5.75 * sc, pz + fz, 2.7 * sc, 0.22 * sc, 0.65 * sc, ang))
+                fx2, fz2 = _rot_xz(2.45 * sc, 0.0, ang)
+                frond_boxes.append((px + 0.12 * sc + fx2, py + 5.25 * sc, pz + fz2, 1.3 * sc, 0.22 * sc, 0.45 * sc, ang))
+            green_chunks.append(gb.boxes_to_mesh_data(frond_boxes))
+            green_chunks.append(gb.sphere_to_mesh_data(px + 0.12 * sc, py + 5.95 * sc, pz, 0.75 * sc, 0.45 * sc, 0.75 * sc, segs=6, rings=3))
+        elif species == "mountain-conifer":
+            trunk_chunks.append(gb.cylinder_to_mesh_data(px, py, py + 2.8 * sc, pz, 0.24 * sc, 0.14 * sc, segs=6))
+            green_chunks.append(gb.cylinder_to_mesh_data(px, py + 1.8 * sc, py + 4.0 * sc, pz, 1.55 * sc, 0.35 * sc, segs=7))
+            green_chunks.append(gb.cylinder_to_mesh_data(px, py + 3.2 * sc, py + 5.6 * sc, pz, 1.15 * sc, 0.12 * sc, segs=7))
+        elif species == "ornamental-hedge":
+            green_chunks.append(gb.sphere_to_mesh_data(px, py + 0.55 * sc, pz, 1.2 * sc, 0.65 * sc, 0.85 * sc, segs=7, rings=4))
+        else:
+            if species in ("purple-blossom", "bang-lang", "lagerstroemia"):
+                target = purple_chunks
+                lobes = ((0.0, 3.85, 0.0, 1.95, 1.35, 1.95), (-0.85, 3.45, 0.55, 1.35, 1.05, 1.35), (0.85, 3.55, -0.50, 1.35, 1.05, 1.35))
+            elif species in ("flowering-tree", "flamboyant", "crimson-blossom", "blossom-tree"):
+                target = blossom_chunks
+                # Flamboyant umbrella-like wide spreading red canopy
+                lobes = ((0.0, 4.15, 0.0, 2.35, 1.15, 2.35), (-1.10, 3.75, 0.65, 1.55, 0.92, 1.55), (1.10, 3.80, -0.60, 1.55, 0.92, 1.55))
+            else:
+                target = green_chunks
+                lobes = ((0.0, 4.10, 0.0, 2.05, 1.45, 2.05), (-0.95, 3.55, 0.55, 1.45, 1.15, 1.45), (0.90, 3.65, -0.55, 1.40, 1.10, 1.40))
+            trunk_chunks.append(gb.cylinder_to_mesh_data(px, py, py + 3.1 * sc, pz, 0.25 * sc, 0.16 * sc, segs=6))
+            for dx, dy, dz, rx, ry, rz in lobes:
+                target.append(gb.sphere_to_mesh_data(px + dx * sc, py + dy * sc, pz + dz * sc, rx * sc, ry * sc, rz * sc, segs=8, rings=4))
+    return trunk_chunks, green_chunks, blossom_chunks, purple_chunks
+
+
+def _build_amenity_curved_meshes(gb: RichGlbBuilder, a: dict) -> tuple[list, list, list] | None:
+    """Dựng hình học cong thật cho Mái vòm kính bán cầu 16 múi & Tháp Ánh Sáng tròn."""
+    style = str(a.get("style") or "").lower()
+    if style not in ("glass-dome", "light-tower"):
+        return None
+    px, py, pz = [float(v) for v in a.get("position_m", [0.0, 0.0, 0.0])]
+    w, d, h = [float(v) for v in a.get("size_m", [16.0, 16.0, 7.2])]
+    yaw_deg = float(a.get("yaw_deg", 0.0))
+    s_chunks, w_chunks, c_chunks = [], [], []
+    if style == "glass-dome":
+        r = max(5.0, min(w, d) * 0.48)
+        dh = max(6.2, float(h))
+        # Stepped circular granite plinth
+        s_chunks.append(gb.cylinder_to_mesh_data(px, py, py + 0.38, pz, r * 1.10, r * 1.06, segs=16))
+        # True smooth 16-segment curved translucent sky-blue glass hemisphere!
+        w_chunks.append(gb.sphere_to_mesh_data(px, py + 0.32, pz, r * 0.96, dh, r * 0.96, segs=16, rings=7, hemi=True))
+        # Crisp white structural arch ribs (4 crossed meridian arches) + base ring + lantern oculus cap
+        rib_boxes = []
+        for ai in range(4):
+            ang = yaw_deg + ai * 45.0
+            for ri in range(6):
+                phi0 = (ri / 6.0) * math.pi
+                phi1 = ((ri + 1) / 6.0) * math.pi
+                pm = (phi0 + phi1) * 0.5
+                rx_m = r * 0.985 * math.cos(pm)
+                ry_m = 0.32 + dh * 1.015 * math.sin(pm)
+                seg_l = math.hypot(r * (math.cos(phi1) - math.cos(phi0)), dh * (math.sin(phi1) - math.sin(phi0)))
+                ox, oz = _rot_xz(rx_m, 0.0, ang)
+                rib_boxes.append((px + ox, py + ry_m, pz + oz, max(0.32, seg_l * 0.55), max(0.32, seg_l * 0.55), 0.24, ang))
+        # Entry arch vestibule
+        ex, ez = _rot_xz(-r * 0.88, 0.0, yaw_deg)
+        rib_boxes.append((px + ex, py + 1.9, pz + ez, 1.4, 3.6, 4.2, yaw_deg))
+        s_chunks.append(gb.boxes_to_mesh_data(rib_boxes))
+        s_chunks.append(gb.cylinder_to_mesh_data(px, py + dh - 0.15, py + dh + 0.35, pz, 1.4, 0.65, segs=12))
+    else:  # light-tower
+        r = max(4.5, min(w, d) * 0.48)
+        th = max(16.0, float(h))
+        # Circular 16-gon fountain terrace + shimmering circular water basin
+        s_chunks.append(gb.cylinder_to_mesh_data(px, py, py + 0.42, pz, r * 1.06, r * 1.02, segs=16))
+        w_chunks.append(gb.cylinder_to_mesh_data(px, py + 0.40, py + 0.56, pz, r * 0.86, r * 0.86, segs=16))
+        s_chunks.append(gb.cylinder_to_mesh_data(px, py + 0.42, py + 1.05, pz, r * 0.48, r * 0.42, segs=12))
+        # Parisian neoclassical ivory clock/light tower shaft with corner pilasters & glass lantern
+        t_boxes = [
+            (px, py + 2.2, pz, 4.6, 2.5, 4.6, yaw_deg),
+            (px, py + 3.5 + (th - 6.5) * 0.5, pz, 3.1, th - 6.5, 3.1, yaw_deg),
+            (px, py + th - 2.9, pz, 3.85, 0.45, 3.85, yaw_deg),
+            (px, py + th - 0.5, pz, 3.4, 0.42, 3.4, yaw_deg),
+            (px, py + th + 0.7, pz, 2.2, 2.0, 2.2, yaw_deg),
+        ]
+        for sx_p in (-1.45, 1.45):
+            for sz_p in (-1.45, 1.45):
+                ox, oz = _rot_xz(sx_p, sz_p, yaw_deg)
+                t_boxes.append((px + ox, py + 3.5 + (th - 6.5) * 0.5, pz + oz, 0.55, th - 6.0, 0.55, yaw_deg))
+        s_chunks.append(gb.boxes_to_mesh_data(t_boxes))
+        w_chunks.append(gb.boxes_to_mesh_data([(px, py + th - 1.7, pz, 3.25, 2.1, 3.25, yaw_deg)]))
+        s_chunks.append(gb.cylinder_to_mesh_data(px, py + th + 1.6, py + th + 3.6, pz, 1.15, 0.12, segs=8))
+    return s_chunks, w_chunks, c_chunks
 
 
 def _build_tree_layers(trees: list[dict]) -> tuple[list, list, list, list]:
@@ -1581,7 +1801,9 @@ def _build_project_from_behavior(behavior: dict, out_dir: str, cfg: dict | None 
             dyaw = float(dh.get("yaw_deg", 0.0))
             dk = str(dh.get("kind") or "shophouse")
             decor_chunks.extend(_build_detailed_house_mesh(
-                gb, dhx, dhz, dlw, dld, dlh, dyaw, dk, contiguous=bool(dh.get("contiguous", contiguous_all)),
+                gb, dhx, dhz, dlw, dld, dlh, dyaw, dk,
+                contiguous=bool(dh.get("contiguous", contiguous_all)),
+                corner=bool(dh.get("corner", False)),
             ))
     if isinstance(cfg, dict) and isinstance(cfg.get("decor_buildings_m"), list) and cfg["decor_buildings_m"]:
         for db in cfg["decor_buildings_m"]:
@@ -1625,11 +1847,19 @@ def _build_project_from_behavior(behavior: dict, out_dir: str, cfg: dict | None 
     land_water = (cfg or {}).get("landscape_water_m") if isinstance(cfg, dict) and isinstance(cfg.get("landscape_water_m"), list) else []
     if amenity_src or land_water:
         am_s_all, am_w_all, am_c_all = [], [], []
+        am_s_raw, am_w_raw, am_c_raw = [], [], []
         for a_it in amenity_src:
-            sb_l, wb_l, cb_l = _build_amenity_layers_for_item(a_it)
-            am_s_all.extend(sb_l)
-            am_w_all.extend(wb_l)
-            am_c_all.extend(cb_l)
+            curved = _build_amenity_curved_meshes(gb, a_it)
+            if curved is not None:
+                cs, cw, cc = curved
+                am_s_raw.extend(cs)
+                am_w_raw.extend(cw)
+                am_c_raw.extend(cc)
+            else:
+                sb_l, wb_l, cb_l = _build_amenity_layers_for_item(a_it)
+                am_s_all.extend(sb_l)
+                am_w_all.extend(wb_l)
+                am_c_all.extend(cb_l)
         for lw_it in land_water:
             if not isinstance(lw_it, dict):
                 continue
@@ -1641,22 +1871,25 @@ def _build_project_from_behavior(behavior: dict, out_dir: str, cfg: dict | None 
                     am_w_all.append(_road_segment_to_box(pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1], ww, y=0.14, h=0.09))
             elif lw_it.get("fountain_m") and len(lw_it["fountain_m"]) >= 3:
                 fcx, fcz, fr = float(lw_it["fountain_m"][0]), float(lw_it["fountain_m"][1]), float(lw_it["fountain_m"][2])
-                for rot_f in (0.0, 45.0):
-                    am_s_all.append((fcx, 0.24, fcz, fr * 1.9, 0.44, fr * 1.9, rot_f))
-                    am_w_all.append((fcx, 0.36, fcz, fr * 1.62, 0.34, fr * 1.62, rot_f))
-                am_s_all.append((fcx, 0.95, fcz, fr * 0.62, 1.18, fr * 0.62))
-                am_w_all.append((fcx, 1.56, fcz, fr * 0.48, 0.20, fr * 0.48))
-                am_s_all.append((fcx, 2.40, fcz, fr * 0.22, 2.2, fr * 0.22))
-                am_c_all.append((fcx, 3.60, fcz, fr * 0.30, 0.28, fr * 0.30))
-        am_parts = []
+                am_s_raw.append(gb.cylinder_to_mesh_data(fcx, 0.0, 0.44, fcz, fr * 1.05, fr * 1.0, segs=16))
+                am_w_raw.append(gb.cylinder_to_mesh_data(fcx, 0.40, 0.56, fcz, fr * 0.88, fr * 0.88, segs=16))
+                am_s_raw.append(gb.cylinder_to_mesh_data(fcx, 0.44, 1.55, fcz, fr * 0.34, fr * 0.24, segs=12))
+                am_s_raw.append(gb.cylinder_to_mesh_data(fcx, 1.55, 3.20, fcz, fr * 0.14, fr * 0.08, segs=10))
         if am_s_all:
-            am_parts.append((am_s_all, m_am_struct, (1, 1), None))
+            am_s_raw.append(gb.boxes_to_mesh_data(am_s_all))
         if am_w_all:
-            am_parts.append((am_w_all, m_am_water, (1, 1), None))
+            am_w_raw.append(gb.boxes_to_mesh_data(am_w_all))
         if am_c_all:
-            am_parts.append((am_c_all, m_am_accent, (1, 1), None))
+            am_c_raw.append(gb.boxes_to_mesh_data(am_c_all))
+        am_parts = []
+        if am_s_raw:
+            am_parts.append((gb.merge_mesh_data(am_s_raw), m_am_struct))
+        if am_w_raw:
+            am_parts.append((gb.merge_mesh_data(am_w_raw), m_am_water))
+        if am_c_raw:
+            am_parts.append((gb.merge_mesh_data(am_c_raw), m_am_accent))
         if am_parts:
-            gb.node_multi_prim("DECOR__amenities", am_parts)
+            gb.node_raw_multi_prim("DECOR__amenities", am_parts)
         if amenity_src:
             am_aabbs = _build_amenity_pick_aabbs(amenity_src)
             for item in (behavior.get("amenities") or {}).get("items") or []:
@@ -1664,18 +1897,18 @@ def _build_project_from_behavior(behavior: dict, out_dir: str, cfg: dict | None 
                 if k in am_aabbs and not item.get("pick_aabb_m"):
                     item["pick_aabb_m"] = am_aabbs[k]
     if cfg and cfg.get("trees"):
-        trunks, green_crowns, blossom_crowns, purple_crowns = _build_tree_layers(cfg["trees"])
+        t_trunks, t_green, t_blossom, t_purple = _build_tree_meshes(gb, cfg["trees"])
         tree_parts = []
-        if trunks:
-            tree_parts.append((trunks, m_trunk, (1, 1), None))
-        if green_crowns:
-            tree_parts.append((green_crowns, m_crown, (1, 1), None))
-        if blossom_crowns:
-            tree_parts.append((blossom_crowns, m_blossom, (1, 1), None))
-        if purple_crowns:
-            tree_parts.append((purple_crowns, m_purple, (1, 1), None))
+        if t_trunks:
+            tree_parts.append((gb.merge_mesh_data(t_trunks), m_trunk))
+        if t_green:
+            tree_parts.append((gb.merge_mesh_data(t_green), m_crown))
+        if t_blossom:
+            tree_parts.append((gb.merge_mesh_data(t_blossom), m_blossom))
+        if t_purple:
+            tree_parts.append((gb.merge_mesh_data(t_purple), m_purple))
         if tree_parts:
-            gb.node_multi_prim("DECOR__trees", tree_parts)
+            gb.node_raw_multi_prim("DECOR__trees", tree_parts)
 
     cfg_buildings = {b["key"]: b for b in (cfg or {}).get("buildings", []) if isinstance(b, dict)}
     cfg_zones = {z["key"]: z for z in (cfg or {}).get("zones", []) if isinstance(z, dict)}
@@ -1835,8 +2068,12 @@ def _build_project_from_behavior(behavior: dict, out_dir: str, cfg: dict | None 
                 ukind = "shophouse"
             elif "biệt thự" in z_lbl_low or str(z.get("key") or "").upper().startswith("BT"):
                 ukind = "villa"
-            house_chunks.extend(_build_detailed_house_mesh(gb, hx, hz, lw, ld, lh, u_yaw, ukind, contiguous=bool(cu.get("contiguous", contiguous_all))))
-            roof_extra = (2.4 if contiguous_all else 2.2) if ukind in ("shophouse", "villa") else 1.9
+            house_chunks.extend(_build_detailed_house_mesh(
+                gb, hx, hz, lw, ld, lh, u_yaw, ukind,
+                contiguous=bool(cu.get("contiguous", contiguous_all)),
+                corner=bool(cu.get("corner", False)),
+            ))
+            roof_extra = (2.85 if cu.get("corner") else (2.45 if contiguous_all else 2.2)) if ukind in ("shophouse", "villa") else 1.9
             tot_h = lh + roof_extra
             f_sign = float(cu.get("front_sign", 0.0))
             if abs(f_sign) > 0.1:
@@ -2555,6 +2792,8 @@ def _cfg_from_intake_dir(intake_dir: str) -> dict:
                             u_copy["kind"] = str(up["kind"])
                         if up.get("contiguous") is not None:
                             u_copy["contiguous"] = bool(up["contiguous"])
+                        if up.get("corner") is not None:
+                            u_copy["corner"] = bool(up["corner"])
                         placed_u.append(u_copy)
                     z_spec = (zones_layout_plan or {}).get(zk) or {}
                     cx_z = sum(u["center_m"][0] for u in placed_u if u.get("center_m")) / max(1, len(placed_u))
