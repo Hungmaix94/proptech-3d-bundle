@@ -548,6 +548,10 @@ def run_intake(
     _atomic_write_json(os.path.join(out_dir, "map.json"), map_clean)
     _atomic_write_json(os.path.join(out_dir, "osm_context.json"), osm_context)
 
+    media_assets = {}
+    if not mcp_dir:
+        media_assets = _download_reference_media(raw.get("project") or {}, raw.get("map") or {}, out_dir)
+
     manifest = {
         "slug": slug,
         "source_mode": source_mode,
@@ -560,9 +564,47 @@ def run_intake(
         "dropped_units": dropped_units[:50],
         "building_count": len(buildings_clean) if isinstance(buildings_clean, list) else 0,
         "osm_counts": {k: len(osm_context.get(k, [])) for k in ("buildings", "roads", "water", "park")},
+        "media_assets": media_assets,
     }
     _atomic_write_json(os.path.join(out_dir, "intake-manifest.json"), manifest)
     return manifest
+
+
+def _download_reference_media(project: dict, map_data: dict, out_dir: str) -> dict[str, str]:
+    """Tải ảnh phối cảnh & mặt bằng thật từ API vào <out_dir>/media/ để agent phân tích màu sắc, hình khối."""
+    media_dir = os.path.join(out_dir, "media")
+    saved: dict[str, str] = {}
+    candidates: list[tuple[str, str | None]] = [
+        ("banner", project.get("banner_url") if isinstance(project, dict) else None),
+        ("thumbnail", project.get("thumbnail_url") if isinstance(project, dict) else None),
+    ]
+    fp = project.get("floor_plan") if isinstance(project, dict) else None
+    fp_url = fp.get("url") if isinstance(fp, dict) else (fp if isinstance(fp, str) else None)
+    candidates.append(("floor_plan", fp_url))
+    layers = (map_data.get("layers") if isinstance(map_data, dict) else None) or []
+    if layers and isinstance(layers[0], dict):
+        candidates.append(("site_map", layers[0].get("image_url") or layers[0].get("image")))
+
+    for name, url in candidates:
+        if not isinstance(url, str) or not url.startswith(("http://", "https://")):
+            continue
+        ext = ".png" if ".png" in url.lower().split("?")[0] else (".webp" if ".webp" in url.lower().split("?")[0] else ".jpg")
+        os.makedirs(media_dir, exist_ok=True)
+        rel = f"media/{name}{ext}"
+        dest = os.path.join(out_dir, rel)
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "proptech-3d-bundle/2.0"})
+            with urllib.request.urlopen(req, timeout=20) as resp:
+                data = resp.read()
+            if data and len(data) <= 25 * 1024 * 1024:
+                tmp = f"{dest}.tmp.{os.getpid()}"
+                with open(tmp, "wb") as fh:
+                    fh.write(data)
+                os.replace(tmp, dest)
+                saved[name] = rel
+        except Exception:
+            pass
+    return saved
 
 
 def main(argv: list[str] | None = None) -> int:

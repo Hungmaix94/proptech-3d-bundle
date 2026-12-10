@@ -87,10 +87,32 @@ def _png_chunk(tag: bytes, body: bytes) -> bytes:
     return struct.pack(">I", len(body)) + tag + body + struct.pack(">I", zlib.crc32(tag + body) & 0xFFFFFFFF)
 
 
-def make_clean_png(width: int, height: int, pattern: str = "ground") -> bytes:
+def _rgb(style: dict | None, key: str, default: tuple[int, int, int]) -> tuple[int, int, int]:
+    val = (style or {}).get(key)
+    if isinstance(val, (list, tuple)) and len(val) == 3:
+        return (max(0, min(255, int(val[0]))), max(0, min(255, int(val[1]))), max(0, min(255, int(val[2]))))
+    return default
+
+
+def make_clean_png(width: int, height: int, pattern: str = "ground", arch_style: dict | None = None) -> bytes:
     """Sinh PNG 8-bit RGB sắc nét, sạch viền (< 2% điểm trắng ở viền 8px) bằng stdlib."""
     raw = bytearray()
     if pattern == "arch_atlas":
+        st = arch_style if isinstance(arch_style, dict) else {}
+        c_wall = _rgb(st, "wall_rgb", (224, 214, 196))
+        c_trim = _rgb(st, "trim_rgb", (192, 182, 164))
+        c_arcade = _rgb(st, "ground_floor_rgb", (128, 46, 44))
+        c_frame = _rgb(st, "frame_rgb", (46, 50, 58))
+        c_store = _rgb(st, "storefront_rgb", (182, 152, 104))
+        c_win_a = _rgb(st, "window_rgb", (58, 90, 122))
+        c_win_b = (min(255, c_win_a[0] + 16), min(255, c_win_a[1] + 18), min(255, c_win_a[2] + 20))
+        c_mullion = _rgb(st, "mullion_rgb", (208, 200, 186))
+        c_roof_a = _rgb(st, "roof_rgb", (64, 72, 86))
+        c_roof_b = (max(0, c_roof_a[0] - 18), max(0, c_roof_a[1] - 18), max(0, c_roof_a[2] - 20))
+        c_cap_a = _rgb(st, "roof_cap_rgb", (218, 210, 194))
+        c_cap_b = (max(0, c_cap_a[0] - 20), max(0, c_cap_a[1] - 20), max(0, c_cap_a[2] - 20))
+        has_dormers = bool(st.get("mansard_dormers", False))
+        shop_floors = max(2, min(5, int(st.get("upper_floors", 3))))
         hw, hh = max(1, width // 2), max(1, height // 2)
         for y in range(height):
             raw.append(0)
@@ -105,53 +127,65 @@ def make_clean_png(width: int, height: int, pattern: str = "ground") -> bytes:
                 if edge_y or x < 8 or x >= width - 8 or abs(x - hw) < 3:
                     raw.extend((92, 96, 102))
                 elif in_top and in_left:
-                    if fy > 0.72:
-                        if fy < 0.76:
-                            rgb = (128, 46, 44)
-                        elif (lx % max(8, hw // 3)) < 5 or fy > 0.96:
-                            rgb = (46, 50, 58)
+                    if fy > 0.74:
+                        if fy < 0.79:
+                            rgb = c_arcade
+                        elif (lx % max(8, hw // 3)) < 6 or fy > 0.96:
+                            rgb = c_arcade if st.get("ground_floor_rgb") else c_frame
                         else:
-                            rgb = (182, 152, 104) if (lx % 17 < 11) else (76, 94, 112)
+                            rgb = c_store if (lx % 17 < 12) else c_win_a
                     else:
-                        fl_pos = (fy / 0.72 * 3.0) % 1.0
+                        fl_pos = (fy / 0.74 * float(shop_floors)) % 1.0
                         bay_pos = (fx * 3.0) % 1.0
                         if fl_pos < 0.11:
-                            rgb = (192, 182, 164)
+                            rgb = c_trim
                         elif 0.76 <= fl_pos <= 0.88 and 0.14 <= bay_pos <= 0.86:
-                            rgb = (54, 58, 66) if (lx % 4 < 2) else (164, 158, 146)
+                            rgb = c_frame if (lx % 4 < 2) else c_trim
                         elif 0.18 <= fl_pos < 0.86 and 0.18 <= bay_pos <= 0.82:
-                            if abs(bay_pos - 0.5) < 0.035 or abs(fl_pos - 0.50) < 0.03:
-                                rgb = (208, 200, 186)
+                            if abs(bay_pos - 0.5) < 0.038 or abs(fl_pos - 0.50) < 0.032:
+                                rgb = c_mullion
                             else:
-                                rgb = (58, 90, 122) if fl_pos < 0.52 else (72, 106, 138)
+                                rgb = c_win_a if fl_pos < 0.52 else c_win_b
                         else:
-                            rgb = (224, 214, 196)
+                            rgb = c_wall
                     raw.extend(rgb)
                 elif in_top and not in_left:
                     if fy > 0.78:
-                        rgb = (156, 150, 142) if ((lx + ly) % 14 != 0) else (132, 126, 118)
+                        rgb = c_arcade if st.get("ground_floor_rgb") else ((156, 150, 142) if ((lx + ly) % 14 != 0) else (132, 126, 118))
                     else:
                         fl_pos = (fy / 0.78 * 3.0) % 1.0
                         bay_pos = (fx * 2.0) % 1.0
                         if fl_pos < 0.09:
-                            rgb = (198, 192, 182)
+                            rgb = c_trim
                         elif 0.16 <= fl_pos <= 0.84 and 0.10 <= bay_pos <= 0.64:
-                            rgb = (168, 192, 206) if fl_pos > 0.70 else (66, 104, 136)
+                            rgb = c_win_b if fl_pos > 0.70 else c_win_a
                         elif 0.16 <= fl_pos <= 0.84 and 0.68 <= bay_pos <= 0.90:
                             rgb = (138, 94, 62) if (lx % 5 != 0) else (104, 68, 44)
                         else:
-                            rgb = (228, 222, 212)
+                            rgb = c_wall
                     raw.extend(rgb)
                 elif not in_top and in_left:
                     course = (ly % 10 == 0) or ((lx + (ly // 10) * 7) % 14 == 0)
                     if fy < 0.5:
-                        rgb = (44, 50, 60) if course else (64, 72, 86)
+                        if has_dormers:
+                            dfy = fy / 0.5
+                            dbay = (fx * 3.0) % 1.0
+                            in_dormer_frame = 0.24 <= dfy <= 0.84 and 0.22 <= dbay <= 0.78
+                            in_dormer_glass = 0.34 <= dfy <= 0.76 and 0.32 <= dbay <= 0.68
+                            if in_dormer_glass:
+                                rgb = c_win_b if dfy > 0.55 else c_win_a
+                            elif in_dormer_frame:
+                                rgb = c_wall
+                            else:
+                                rgb = c_roof_b if course else c_roof_a
+                        else:
+                            rgb = c_roof_b if course else c_roof_a
                     else:
                         rgb = (122, 58, 40) if course else (162, 82, 58)
                     raw.extend(rgb)
                 else:
                     if fy < 0.5:
-                        rgb = (218, 210, 194) if (ly % 16 != 0) else (194, 184, 168)
+                        rgb = c_cap_a if (ly % 16 != 0) else c_cap_b
                     else:
                         rgb = (148, 104, 68) if (ly % 7 != 0) else (118, 80, 50)
                     raw.extend(rgb)
@@ -567,6 +601,28 @@ class RichGlbBuilder(vb.GlbBuilder):
                 indices.extend([base + ia, base + ib, base + ic])
         return positions, normals, uvs, indices
 
+    def quad_plate_to_mesh_data(
+        self,
+        corners_xz: list[tuple[float, float]],
+        y0: float,
+        y1: float,
+    ) -> tuple[list, list, list, list]:
+        """Tạo tấm nền 4 góc [TL(0,0), TR(1,0), BR(1,1), BL(0,1)] trải đúng ảnh mặt bằng thật không xoay lệch."""
+        p0, p1, p2, p3 = [(float(p[0]), float(p[1])) for p in corners_xz[:4]]
+        cross_y = (p1[0] - p0[0]) * (p2[1] - p0[1]) - (p1[1] - p0[1]) * (p2[0] - p0[0])
+        top_uvs = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]
+        positions = [
+            (p0[0], y1, p0[1]), (p1[0], y1, p1[1]), (p2[0], y1, p2[1]), (p3[0], y1, p3[1]),
+            (p0[0], y0, p0[1]), (p1[0], y0, p1[1]), (p2[0], y0, p2[1]), (p3[0], y0, p3[1]),
+        ]
+        normals = [(0.0, 1.0, 0.0)] * 4 + [(0.0, -1.0, 0.0)] * 4
+        uvs = top_uvs + top_uvs
+        if cross_y >= 0:
+            indices = [0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7]
+        else:
+            indices = [0, 1, 2, 0, 2, 3, 4, 6, 5, 4, 7, 6]
+        return positions, normals, uvs, indices
+
     def merge_mesh_data(self, chunks: list[tuple[list, list, list, list]]) -> tuple[list, list, list, list]:
         pos, nrm, uvs, idx = [], [], [], []
         for cp, cn, cu, ci in chunks:
@@ -780,24 +836,27 @@ def _build_detailed_house_mesh(
     lh: float,
     yaw_deg: float,
     kind: str,
+    contiguous: bool = False,
 ) -> list[tuple[list, list, list, list]]:
     chunks: list[tuple[list, list, list, list]] = []
     k = (kind or "townhouse").lower()
     if k == "shophouse":
-        bw = max(2.2, lw - 0.28)
-        bd = max(4.0, ld - 1.5)
+        bw = max(2.2, lw + 0.04) if contiguous else max(2.2, lw - 0.28)
+        bd = max(4.0, ld - 0.35) if contiguous else max(4.0, ld - 1.5)
         chunks.append(gb.boxes_uv_rect_to_mesh_data([(hx, lh / 2.0, hz, bw, lh, bd, yaw_deg)], UV_SHOP_WALL, top_uv_rect=UV_STONE_TRIM))
+        trim_w_pad = 0.02 if contiguous else 0.22
         trim_boxes = [
-            (hx, 0.16, hz, bw + 0.22, 0.32, bd + 0.5, yaw_deg),
-            (hx, min(3.8, lh * 0.28), hz, bw + 0.18, 0.32, bd + 0.95, yaw_deg),
-            (hx, lh * 0.54, hz, bw * 0.76, 0.24, bd + 1.05, yaw_deg),
-            (hx, lh * 0.78, hz, bw * 0.76, 0.24, bd + 1.05, yaw_deg),
-            (hx, lh - 0.14, hz, bw + 0.26, 0.30, bd + 0.38, yaw_deg),
+            (hx, 0.18, hz, bw + trim_w_pad, 0.36, bd + 0.32, yaw_deg),
+            (hx, min(3.8, lh * 0.27), hz, bw + trim_w_pad, 0.30, bd + 0.56, yaw_deg),
+            (hx, lh * 0.54, hz, bw * (0.94 if contiguous else 0.76), 0.22, bd + 0.62, yaw_deg),
+            (hx, lh * 0.78, hz, bw * (0.94 if contiguous else 0.76), 0.22, bd + 0.62, yaw_deg),
+            (hx, lh - 0.14, hz, bw + (0.04 if contiguous else 0.26), 0.32, bd + 0.38, yaw_deg),
         ]
         chunks.append(gb.boxes_uv_rect_to_mesh_data(trim_boxes, UV_STONE_TRIM))
         chunks.append(gb.pitched_roof_to_mesh_data(
-            hx, lh, hz, bw + 0.34, 2.05, bd + 0.36, yaw_deg=yaw_deg,
-            ridge_x_ratio=0.88, ridge_z_ratio=0.66, uv_rect=UV_SLATE_ROOF, cap_uv_rect=UV_STONE_TRIM,
+            hx, lh, hz, bw + (0.04 if contiguous else 0.34), 2.35 if contiguous else 2.05, bd + 0.36, yaw_deg=yaw_deg,
+            ridge_x_ratio=0.96 if contiguous else 0.88, ridge_z_ratio=0.72 if contiguous else 0.66,
+            uv_rect=UV_SLATE_ROOF, cap_uv_rect=UV_STONE_TRIM,
         ))
     elif k == "villa":
         bw = max(3.6, lw - 1.1)
@@ -894,7 +953,34 @@ def _build_amenity_layers_for_item(a: dict) -> tuple[list[tuple], list[tuple], l
         accent_raw.append((-w * 0.16, 3.85, 0.0, 3.2, 0.5, 3.2))
     else:  # park-plaza / dome / other
         style = str(a.get("style") or "").lower()
-        if style == "fountain":
+        if style == "glass-dome":
+            r = max(4.5, min(w, d) * 0.48)
+            struct_raw.append((0.0, 0.18, 0.0, r * 2.15, 0.36, r * 2.15))
+            rings = [
+                (1.1, r * 1.92, 1.8),
+                (2.7, r * 1.72, 1.6),
+                (4.2, r * 1.44, 1.5),
+                (5.5, r * 1.06, 1.3),
+                (6.5, r * 0.62, 0.9),
+            ]
+            for ry, rw_r, rh_r in rings:
+                water_raw.append((0.0, ry, 0.0, rw_r, rh_r, rw_r * 0.88))
+                water_raw.append((0.0, ry, 0.0, rw_r * 0.88, rh_r, rw_r))
+                struct_raw.append((0.0, ry - rh_r * 0.45, 0.0, rw_r + 0.22, 0.18, rw_r * 0.88 + 0.22))
+            struct_raw.append((0.0, 3.6, 0.0, 0.32, 6.8, r * 1.96))
+            struct_raw.append((0.0, 3.6, 0.0, r * 1.96, 6.8, 0.32))
+            struct_raw.append((0.0, 1.8, -r * 0.96, 4.4, 3.6, 1.2))
+        elif style == "light-tower":
+            r = max(4.0, min(w, d) * 0.46)
+            th = max(14.0, float(h))
+            struct_raw.append((0.0, 0.22, 0.0, r * 2.0, 0.44, r * 2.0))
+            water_raw.append((0.0, 0.40, 0.0, r * 1.65, 0.28, r * 1.65))
+            struct_raw.append((0.0, 1.4, 0.0, 5.2, 2.2, 5.2))
+            struct_raw.append((0.0, 2.5 + (th - 4.0) * 0.5, 0.0, 3.4, th - 4.0, 3.4))
+            struct_raw.append((0.0, th - 1.1, 0.0, 4.0, 0.45, 4.0))
+            water_raw.append((0.0, th - 2.4, 0.0, 3.55, 1.8, 3.55))
+            struct_raw.append((0.0, th + 0.4, 0.0, 2.4, 2.4, 2.4))
+        elif style == "fountain":
             r = max(3.5, min(w, d) * 0.48)
             for rot_i in (0.0, 45.0):
                 # Emitted relative to item yaw via inline boxes below
@@ -953,8 +1039,8 @@ def _build_amenity_pick_aabbs(amenities: list[dict]) -> dict[str, list[list[floa
     return out
 
 
-def _build_tree_layers(trees: list[dict]) -> tuple[list, list, list]:
-    trunks, green_crowns, blossom_crowns = [], [], []
+def _build_tree_layers(trees: list[dict]) -> tuple[list, list, list, list]:
+    trunks, green_crowns, blossom_crowns, purple_crowns = [], [], [], []
     for t in trees:
         px, py, pz = t.get("position_m", [0.0, 0.0, 0.0])
         sc = float(t.get("scale", 1.0))
@@ -970,6 +1056,10 @@ def _build_tree_layers(trees: list[dict]) -> tuple[list, list, list]:
             green_crowns.append((px, py + 5.4 * sc, pz, 1.1 * sc, 1.2 * sc, 1.1 * sc))
         elif species == "ornamental-hedge":
             green_crowns.append((px, py + 0.45 * sc, pz, 2.2 * sc, 0.9 * sc, 1.2 * sc))
+        elif species in ("purple-blossom", "bang-lang", "lagerstroemia"):
+            trunks.append((px, py + 1.3 * sc, pz, 0.40 * sc, 2.6 * sc, 0.40 * sc))
+            for dx, dy, dz, sz in ((0, 3.5, 0, 2.4), (-0.85, 3.0, 0.45, 1.7), (0.85, 3.1, -0.4, 1.7), (0.15, 4.0, 0.4, 1.5)):
+                purple_crowns.append((px + dx * sc, py + dy * sc, pz + dz * sc, sz * sc, sz * 0.82 * sc, sz * sc))
         elif species in ("flowering-tree", "flamboyant", "crimson-blossom", "blossom-tree"):
             trunks.append((px, py + 1.35 * sc, pz, 0.42 * sc, 2.7 * sc, 0.42 * sc))
             for dx, dy, dz, sz in ((0, 3.7, 0, 2.6), (-0.95, 3.2, 0.5, 1.8), (0.95, 3.3, -0.45, 1.8), (0.2, 4.2, 0.5, 1.6)):
@@ -978,12 +1068,12 @@ def _build_tree_layers(trees: list[dict]) -> tuple[list, list, list]:
             trunks.append((px, py + 1.3 * sc, pz, 0.42 * sc, 2.6 * sc, 0.42 * sc))
             for dx, dy, dz, sz in ((0, 3.6, 0, 2.4), (-0.9, 3.1, 0.5, 1.7), (0.9, 3.2, -0.4, 1.7), (0.2, 4.1, 0.5, 1.5)):
                 green_crowns.append((px + dx * sc, py + dy * sc, pz + dz * sc, sz * sc, sz * 0.85 * sc, sz * sc))
-    return trunks, green_crowns, blossom_crowns
+    return trunks, green_crowns, blossom_crowns, purple_crowns
 
 
 def _build_tree_boxes(trees: list[dict]) -> tuple[list, list]:
-    trunks, green_crowns, blossom_crowns = _build_tree_layers(trees)
-    return trunks, green_crowns + blossom_crowns
+    trunks, green_crowns, blossom_crowns, purple_crowns = _build_tree_layers(trees)
+    return trunks, green_crowns + blossom_crowns + purple_crowns
 
 
 def _build_floor_shell_boxes(cx: float, cz: float, w: float, d: float, base_m: float, height_m: float) -> tuple[list, list]:
@@ -1370,9 +1460,17 @@ def _default_behavior_skeleton(cfg: dict, with_preview_media: bool = False) -> d
 def _build_project_from_behavior(behavior: dict, out_dir: str, cfg: dict | None = None) -> dict[str, list]:
     gb = RichGlbBuilder()
     tex_px = 128 if (behavior.get("meta") or {}).get("kind") == "example" else 512
-    t_ground = gb.image(make_clean_png(min(256, tex_px), min(256, tex_px), "ground"))
+    arch_style = (cfg or {}).get("architecture_style") if isinstance(cfg, dict) else None
+    g_img_path = (cfg or {}).get("ground_plan_image") if isinstance(cfg, dict) else None
+    if isinstance(g_img_path, str) and os.path.isfile(g_img_path):
+        with open(g_img_path, "rb") as gfh:
+            g_bytes = gfh.read()
+        g_mime = "image/jpeg" if g_img_path.lower().endswith((".jpg", ".jpeg")) else "image/png"
+        t_ground = gb.image(g_bytes, mime=g_mime)
+    else:
+        t_ground = gb.image(make_clean_png(min(256, tex_px), min(256, tex_px), "ground"))
     t_facade = gb.image(make_clean_png(tex_px, tex_px, "facade"))
-    t_atlas = gb.image(make_clean_png(tex_px, tex_px, "arch_atlas"))
+    t_atlas = gb.image(make_clean_png(tex_px, tex_px, "arch_atlas", arch_style=arch_style))
     t_layout = gb.image(make_clean_png(128, 128, "layout"))
 
     m_ground = gb.material([1.0, 1.0, 1.0, 1.0], roughness=0.94, texture=t_ground)
@@ -1382,22 +1480,29 @@ def _build_project_from_behavior(behavior: dict, out_dir: str, cfg: dict | None 
     m_floor_ext = gb.material([0.92, 0.90, 0.86, 1.0], roughness=0.58, texture=t_facade)
     m_floor_slab = gb.material([1.0, 1.0, 1.0, 1.0], roughness=0.75, texture=t_layout)
     m_unit = gb.material([0.20, 0.60, 0.95, 0.58], roughness=0.35, double_sided=True)
-    m_house_atlas = gb.material([1.0, 1.0, 1.0, 1.0], roughness=0.62, texture=t_atlas)
-    m_am_struct = gb.material([0.92, 0.89, 0.83, 1.0], roughness=0.62)
-    m_am_water = gb.material([0.16, 0.68, 0.82, 0.92], roughness=0.18)
-    m_am_accent = gb.material([0.28, 0.62, 0.44, 1.0], roughness=0.78)
+    m_house_atlas = gb.material([1.0, 1.0, 1.0, 1.0], roughness=0.58, texture=t_atlas)
+    m_am_struct = gb.material([0.95, 0.94, 0.91, 1.0], roughness=0.56)
+    m_am_water = gb.material([0.36, 0.72, 0.90, 0.78], roughness=0.14)
+    m_am_accent = gb.material([0.30, 0.64, 0.42, 1.0], roughness=0.78)
     m_plaza = gb.material([0.89, 0.84, 0.75, 1.0], roughness=0.84)
     m_trunk = gb.material([0.42, 0.30, 0.20, 1.0], roughness=0.9)
-    m_crown = gb.material([0.24, 0.58, 0.30, 1.0], roughness=0.85)
+    m_crown = gb.material([0.26, 0.60, 0.30, 1.0], roughness=0.85)
     m_blossom = gb.material([0.84, 0.28, 0.24, 1.0], roughness=0.80)
+    m_purple = gb.material([0.72, 0.40, 0.78, 1.0], roughness=0.82)
 
     bounds = behavior["camera"]["constraints"]["bounds_m"]
     gw = bounds["max_x"] - bounds["min_x"]
     gd = bounds["max_z"] - bounds["min_z"]
     gcx = (bounds["min_x"] + bounds["max_x"]) / 2.0
     gcz = (bounds["min_z"] + bounds["max_z"]) / 2.0
+    ground_uv_corners = cfg.get("ground_uv_corners_m") if isinstance(cfg, dict) else None
     parcel_poly_m = cfg.get("parcel_polygon_m") if isinstance(cfg, dict) else None
-    if isinstance(parcel_poly_m, list) and len(parcel_poly_m) >= 3:
+    if isinstance(ground_uv_corners, list) and len(ground_uv_corners) == 4:
+        gb.node_raw_multi_prim(
+            "DECOR__ground",
+            [(gb.quad_plate_to_mesh_data([(float(p[0]), float(p[1])) for p in ground_uv_corners], -0.18, 0.02), m_ground)],
+        )
+    elif isinstance(parcel_poly_m, list) and len(parcel_poly_m) >= 3:
         gpoly = [(float(p[0]), float(p[1])) for p in parcel_poly_m]
         gb.node_raw_multi_prim(
             "DECOR__ground",
@@ -1406,25 +1511,27 @@ def _build_project_from_behavior(behavior: dict, out_dir: str, cfg: dict | None 
     else:
         gb.node_boxes_uv("DECOR__ground", [(gcx, -0.1, gcz, gw, 0.2, gd)], m_ground, uv_scale=(6.0, 6.0))
 
+    use_ground_plan_roads = bool((cfg or {}).get("use_ground_plan_roads", False))
     road_boxes: list[tuple] = []
-    if isinstance(cfg, dict) and isinstance(cfg.get("road_segments_m"), list):
-        for seg in cfg["road_segments_m"]:
-            if isinstance(seg, dict):
-                pts = seg.get("points_m") or []
-                rw = float(seg.get("width_m", 8.5))
-                for i in range(len(pts) - 1):
-                    road_boxes.append(_road_segment_to_box(pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1], rw, y=0.028, h=0.036))
-            elif isinstance(seg, (list, tuple)) and len(seg) >= 2:
-                p0, p1 = seg[0], seg[1]
-                rw = float(seg[2]) if len(seg) >= 3 else 8.5
-                road_boxes.append(_road_segment_to_box(p0[0], p0[1], p1[0], p1[1], rw, y=0.028, h=0.036))
-    if isinstance(cfg, dict) and isinstance(cfg.get("road_boxes_m"), list) and cfg.get("road_boxes_m"):
-        road_boxes.extend(tuple(float(v) for v in rb) for rb in cfg["road_boxes_m"])
-    if not road_boxes:
-        road_boxes = [
-            (0.0, 0.028, 0.0, gw * 0.85, 0.036, 8.0),
-            (0.0, 0.028, 0.0, 8.0, 0.036, gd * 0.85),
-        ]
+    if not use_ground_plan_roads:
+        if isinstance(cfg, dict) and isinstance(cfg.get("road_segments_m"), list):
+            for seg in cfg["road_segments_m"]:
+                if isinstance(seg, dict):
+                    pts = seg.get("points_m") or []
+                    rw = float(seg.get("width_m", 8.5))
+                    for i in range(len(pts) - 1):
+                        road_boxes.append(_road_segment_to_box(pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1], rw, y=0.028, h=0.036))
+                elif isinstance(seg, (list, tuple)) and len(seg) >= 2:
+                    p0, p1 = seg[0], seg[1]
+                    rw = float(seg[2]) if len(seg) >= 3 else 8.5
+                    road_boxes.append(_road_segment_to_box(p0[0], p0[1], p1[0], p1[1], rw, y=0.028, h=0.036))
+        if isinstance(cfg, dict) and isinstance(cfg.get("road_boxes_m"), list) and cfg.get("road_boxes_m"):
+            road_boxes.extend(tuple(float(v) for v in rb) for rb in cfg["road_boxes_m"])
+        if not road_boxes:
+            road_boxes = [
+                (0.0, 0.028, 0.0, gw * 0.85, 0.036, 8.0),
+                (0.0, 0.028, 0.0, 8.0, 0.036, gd * 0.85),
+            ]
     sidewalk_boxes: list[tuple] = []
     for rb in road_boxes:
         rcx, _, rcz, rsx, _, rsz = float(rb[0]), float(rb[1]), float(rb[2]), float(rb[3]), float(rb[4]), float(rb[5])
@@ -1453,13 +1560,30 @@ def _build_project_from_behavior(behavior: dict, out_dir: str, cfg: dict | None 
                 csx, csz = float(pp["size_m"][0]), float(pp["size_m"][1])
                 cyaw = float(pp.get("yaw_deg", 0.0))
                 plaza_boxes.append((ccx, 0.058, ccz, csx, 0.034, csz, cyaw) if abs(cyaw) > 1e-6 else (ccx, 0.058, ccz, csx, 0.034, csz))
-    road_parts = [(sidewalk_boxes, m_sidewalk, (1, 1), None), (road_boxes, m_road, (1, 1), None)]
+    road_parts = []
+    if sidewalk_boxes:
+        road_parts.append((sidewalk_boxes, m_sidewalk, (1, 1), None))
+    if road_boxes:
+        road_parts.append((road_boxes, m_road, (1, 1), None))
     if plaza_boxes:
         road_parts.append((plaza_boxes, m_plaza, (1, 1), None))
-    gb.node_multi_prim("DECOR__internal_road", road_parts)
+    if road_parts:
+        gb.node_multi_prim("DECOR__internal_road", road_parts)
 
+    contiguous_all = bool((cfg or {}).get("contiguous_rows", False))
+    decor_chunks: list[tuple[list, list, list, list]] = []
+    if isinstance(cfg, dict) and isinstance(cfg.get("decor_houses_m"), list):
+        for dh in cfg["decor_houses_m"]:
+            if not isinstance(dh, dict) or not dh.get("center_m") or not dh.get("size_m"):
+                continue
+            dhx, dhz = float(dh["center_m"][0]), float(dh["center_m"][1])
+            dlw, dld, dlh = [float(v) for v in dh["size_m"]]
+            dyaw = float(dh.get("yaw_deg", 0.0))
+            dk = str(dh.get("kind") or "shophouse")
+            decor_chunks.extend(_build_detailed_house_mesh(
+                gb, dhx, dhz, dlw, dld, dlh, dyaw, dk, contiguous=bool(dh.get("contiguous", contiguous_all)),
+            ))
     if isinstance(cfg, dict) and isinstance(cfg.get("decor_buildings_m"), list) and cfg["decor_buildings_m"]:
-        decor_chunks: list[tuple[list, list, list, list]] = []
         for db in cfg["decor_buildings_m"]:
             dcx, dcy, dcz, dsx, dsy, dsz = float(db[0]), float(db[1]), float(db[2]), float(db[3]), float(db[4]), float(db[5])
             dyaw = float(db[6]) if len(db) >= 7 else 0.0
@@ -1472,7 +1596,8 @@ def _build_project_from_behavior(behavior: dict, out_dir: str, cfg: dict | None 
                 bar_dep = dsz if long_x else dsx
                 eff_yaw = dyaw if long_x else (dyaw + 90.0)
                 n_sub = max(1, int(round(bar_len / 6.8)))
-                sub_w = (bar_len - max(0, n_sub - 1) * 0.45) / float(n_sub)
+                sub_gap = 0.0 if contiguous_all else 0.45
+                sub_w = (bar_len - max(0, n_sub - 1) * sub_gap) / float(n_sub)
                 rad_e = math.radians(eff_yaw)
                 tx_d, tz_d = math.cos(rad_e), math.sin(rad_e)
                 nx_d, nz_d = -tz_d, tx_d
@@ -1482,19 +1607,19 @@ def _build_project_from_behavior(behavior: dict, out_dir: str, cfg: dict | None 
                     for row_s in (-0.5, 0.5):
                         r_off = row_s * (row_dep + 2.4)
                         for si in range(n_sub):
-                            off = -bar_len / 2.0 + sub_w / 2.0 + si * (sub_w + 0.45)
+                            off = -bar_len / 2.0 + sub_w / 2.0 + si * (sub_w + sub_gap)
                             decor_chunks.extend(_build_detailed_house_mesh(
                                 gb, dcx + off * tx_d + r_off * nx_d, dcz + off * tz_d + r_off * nz_d,
-                                sub_w, row_dep + 1.0, dsy, eff_yaw, dk,
+                                sub_w, row_dep + 0.4, dsy, eff_yaw, dk, contiguous=contiguous_all,
                             ))
                 else:
                     for si in range(n_sub):
-                        off = -bar_len / 2.0 + sub_w / 2.0 + si * (sub_w + 0.45)
+                        off = -bar_len / 2.0 + sub_w / 2.0 + si * (sub_w + sub_gap)
                         decor_chunks.extend(_build_detailed_house_mesh(
-                            gb, dcx + off * tx_d, dcz + off * tz_d, sub_w, bar_dep + 1.4, dsy, eff_yaw, dk,
+                            gb, dcx + off * tx_d, dcz + off * tz_d, sub_w, bar_dep + 0.4, dsy, eff_yaw, dk, contiguous=contiguous_all,
                         ))
-        if decor_chunks:
-            gb.node_raw_multi_prim("DECOR__site_mass", [(gb.merge_mesh_data(decor_chunks), m_house_atlas)])
+    if decor_chunks:
+        gb.node_raw_multi_prim("DECOR__site_mass", [(gb.merge_mesh_data(decor_chunks), m_house_atlas)])
 
     amenity_src = (cfg or {}).get("amenities") or (behavior.get("amenities") or {}).get("items") or []
     land_water = (cfg or {}).get("landscape_water_m") if isinstance(cfg, dict) and isinstance(cfg.get("landscape_water_m"), list) else []
@@ -1539,7 +1664,7 @@ def _build_project_from_behavior(behavior: dict, out_dir: str, cfg: dict | None 
                 if k in am_aabbs and not item.get("pick_aabb_m"):
                     item["pick_aabb_m"] = am_aabbs[k]
     if cfg and cfg.get("trees"):
-        trunks, green_crowns, blossom_crowns = _build_tree_layers(cfg["trees"])
+        trunks, green_crowns, blossom_crowns, purple_crowns = _build_tree_layers(cfg["trees"])
         tree_parts = []
         if trunks:
             tree_parts.append((trunks, m_trunk, (1, 1), None))
@@ -1547,6 +1672,8 @@ def _build_project_from_behavior(behavior: dict, out_dir: str, cfg: dict | None 
             tree_parts.append((green_crowns, m_crown, (1, 1), None))
         if blossom_crowns:
             tree_parts.append((blossom_crowns, m_blossom, (1, 1), None))
+        if purple_crowns:
+            tree_parts.append((purple_crowns, m_purple, (1, 1), None))
         if tree_parts:
             gb.node_multi_prim("DECOR__trees", tree_parts)
 
@@ -1708,8 +1835,8 @@ def _build_project_from_behavior(behavior: dict, out_dir: str, cfg: dict | None 
                 ukind = "shophouse"
             elif "biệt thự" in z_lbl_low or str(z.get("key") or "").upper().startswith("BT"):
                 ukind = "villa"
-            house_chunks.extend(_build_detailed_house_mesh(gb, hx, hz, lw, ld, lh, u_yaw, ukind))
-            roof_extra = 2.2 if ukind in ("shophouse", "villa") else 1.9
+            house_chunks.extend(_build_detailed_house_mesh(gb, hx, hz, lw, ld, lh, u_yaw, ukind, contiguous=bool(cu.get("contiguous", contiguous_all))))
+            roof_extra = (2.4 if contiguous_all else 2.2) if ukind in ("shophouse", "villa") else 1.9
             tot_h = lh + roof_extra
             f_sign = float(cu.get("front_sign", 0.0))
             if abs(f_sign) > 0.1:
@@ -2406,16 +2533,60 @@ def _cfg_from_intake_dir(intake_dir: str) -> dict:
                 by_z.setdefault(str(u["zone"]), []).append(u)
 
         zones_layout_plan = site_plan.get("zones_layout") if isinstance(site_plan, dict) and isinstance(site_plan.get("zones_layout"), dict) else None
-        if zones_layout_plan:
+        units_placement_plan = site_plan.get("units_placement_m") if isinstance(site_plan, dict) and isinstance(site_plan.get("units_placement_m"), dict) else None
+        if zones_layout_plan or units_placement_plan:
             zones_cfg = []
             for zk in sorted(by_z.keys(), key=_natural_sort_key):
                 zu = sorted(by_z[zk], key=lambda u: _natural_sort_key(u["unit_code"]))
-                if zk in zones_layout_plan:
+                if units_placement_plan and any(u["unit_code"].upper() in units_placement_plan for u in zu):
+                    placed_u = []
+                    for u in zu:
+                        up = units_placement_plan.get(u["unit_code"].upper()) or {}
+                        u_copy = dict(u)
+                        if up.get("center_m"):
+                            u_copy["center_m"] = [float(up["center_m"][0]), float(up["center_m"][1])]
+                        if up.get("size_m"):
+                            u_copy["size_m"] = [float(v) for v in up["size_m"]]
+                        if up.get("yaw_deg") is not None:
+                            u_copy["yaw_deg"] = float(up["yaw_deg"])
+                        if up.get("front_sign") is not None:
+                            u_copy["front_sign"] = float(up["front_sign"])
+                        if up.get("kind"):
+                            u_copy["kind"] = str(up["kind"])
+                        if up.get("contiguous") is not None:
+                            u_copy["contiguous"] = bool(up["contiguous"])
+                        placed_u.append(u_copy)
+                    z_spec = (zones_layout_plan or {}).get(zk) or {}
+                    cx_z = sum(u["center_m"][0] for u in placed_u if u.get("center_m")) / max(1, len(placed_u))
+                    cz_z = sum(u["center_m"][1] for u in placed_u if u.get("center_m")) / max(1, len(placed_u))
+                    if isinstance(z_spec.get("center_m"), list) and len(z_spec["center_m"]) == 2:
+                        cx_z, cz_z = float(z_spec["center_m"][0]), float(z_spec["center_m"][1])
+                    z_obj = {
+                        "key": zk,
+                        "label": z_spec.get("label") or f"Shophouse {zk}",
+                        "center_m": [round(cx_z, 2), round(cz_z, 2)],
+                        "yaw_deg": float(z_spec.get("yaw_deg", placed_u[0].get("yaw_deg", 0.0) if placed_u else 0.0)),
+                        "units": placed_u,
+                    }
+                elif zones_layout_plan and zk in zones_layout_plan:
                     z_obj = _layout_zone_strip(zk, zu, zones_layout_plan[zk])
                 else:
                     z_obj = _layout_zone_strip(zk, zu, {"start_m": [-30.0, 0.0], "end_m": [30.0, 0.0], "rows": 1})
                 zones_cfg.append(z_obj)
             cfg["zones"] = zones_cfg
+            if isinstance(site_plan.get("architecture_style"), dict):
+                cfg["architecture_style"] = site_plan["architecture_style"]
+            if site_plan.get("contiguous_rows") is not None:
+                cfg["contiguous_rows"] = bool(site_plan["contiguous_rows"])
+            if site_plan.get("use_ground_plan_roads") is not None:
+                cfg["use_ground_plan_roads"] = bool(site_plan["use_ground_plan_roads"])
+            if isinstance(site_plan.get("ground_plan_image"), str) and site_plan["ground_plan_image"].strip():
+                g_rel = site_plan["ground_plan_image"].strip()
+                cfg["ground_plan_image"] = g_rel if os.path.isabs(g_rel) else os.path.join(intake_dir, g_rel)
+            if isinstance(site_plan.get("ground_uv_corners_m"), list) and len(site_plan["ground_uv_corners_m"]) == 4:
+                cfg["ground_uv_corners_m"] = site_plan["ground_uv_corners_m"]
+            if isinstance(site_plan.get("decor_houses_m"), list):
+                cfg["decor_houses_m"] = site_plan["decor_houses_m"]
             if isinstance(site_plan.get("parcel_polygon_m"), list) and len(site_plan["parcel_polygon_m"]) >= 3:
                 cfg["parcel_polygon_m"] = site_plan["parcel_polygon_m"]
             if isinstance(site_plan.get("camera_center_m"), list) and len(site_plan["camera_center_m"]) == 2:

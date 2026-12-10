@@ -1,6 +1,6 @@
 ---
 name: proptech-3d-bundle
-version: 1.7.0
+version: 2.0.0
 license: MIT
 description: Use when creating, normalizing, packaging, or validating 3D real-estate bundles (project.glb, context.glb, behavior.json, CMS zip), 3D amenities, floor hover/cut interactions, sky, foliage, and WebGL tiers for PropTech Web and Flutter native. Kích hoạt khi tạo mô hình 3D dự án, tiện ích nội khu, hover/cắt tầng, đóng gói zip CMS hoặc lint đầu vào/đầu ra gói 3D.
 ---
@@ -29,7 +29,7 @@ python3 scripts/lint_io.py output <out_dir> --input <intake_dir> --strict
 
 Mỗi phát hiện của `lint_io.py` có `agent_fix_hint` (`INPUT_NON_PROD_SOURCE`, `INPUT_COORD_LOW_PRECISION`, `OUTPUT_PARCEL_CROSSES_TRUNK_ROAD`, `OUTPUT_CONTEXT_SYNTHETIC_SLAB`, `OUTPUT_LOWRISE_UNIT_CAMERA_MISSING`); thiếu dữ liệu có `ask_user_prompt`: hỏi người dùng, không tự bịa. Hỗ trợ `--fix` cho metadata tất định.
 
-Quy tắc cốt lõi: tên node `[A-Za-z0-9_-]` nối bằng `__`; ẩn `FLOOR__`, `UNIT__` bằng `extras.visible=false`, không ẩn `DECOR__`, `CONTEXT__`; tối đa 50 draw call; v1.7 dựng mái dốc/mansard, vỉa hè, quảng trường (`plaza_paving_m`), đài phun/kênh nước (`landscape_water_m`), cây hoa đỏ & bóng mát, cảnh quan OSM thật (`parcel_polygon_m`, `site_plan.json`); camera thấp tầng hướng ra đường/quảng trường thoáng; trục cao tầng có `footprint_xz_m` + `floor_keys`; tiện ích có `focus_camera` + `pick_aabb_m`; tầng hết hàng không cắt tầng. Viewer v1.7: ẩn tiện ích khuất, nhãn phân khu + màu trạng thái thấp tầng, khối căn bám CAD, tải 2 chặng (`project.glb` trước, `context.glb` sau).
+Quy tắc v2.0: `fetch_project_inputs.py` tải ảnh phối cảnh và mặt bằng vào `media/`; AI xem ảnh rồi ghi `site_plan.json` (`architecture_style` bảng màu thật, `ground_plan_image` + `ground_uv_corners_m` dán ảnh mặt bằng cắt sạch lên `DECOR__ground`, `contiguous_rows` nhà sát tường, `units_placement_m` bám pin `map.json`, `decor_houses_m`, `glass-dome`/`light-tower`, cây 4 tông); node `[A-Za-z0-9_-]` nối `__`; ẩn `FLOOR__`, `UNIT__`; <= 50 draw call; camera thấp tầng hướng ra quảng trường; trục cao tầng có `footprint_xz_m` + `floor_keys`. Viewer v2.0: giữ nhà sạch kiến trúc, tô tấm nền mảnh chân móng + sáng viền khi chọn; tải 2 chặng (`project.glb` trước, `context.glb` sau).
 
 ## Output Contract (A1 Core 3-File Bundle)
 

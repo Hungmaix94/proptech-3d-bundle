@@ -13,8 +13,8 @@
   "assets": {
     "project": {
       "path": "project.glb",
-      "sha256": "0079f9dcb707110c3efe7bc87d1f455d80c16ba6ec53073399e68fcb39b5eea1",
-      "bytes": 127720,
+      "sha256": "76ed2b913d5c3303d181d0e984b3e95166844c4cdcb4534a4942ad623e81d984",
+      "bytes": 127824,
       "triangles": 1524
     },
     "context": {
