@@ -48,16 +48,18 @@ Node names MUST match `^[A-Za-z0-9_-]+$` (`__` separator; `GLTFLoader` strips `:
 | Metric | `project.glb` | `context.glb` | Combined Limit |
 |---|---|---|---|
 | Triangles (including hidden nodes) | `<= 150,000` | `<= 50,000` | `<= 200,000` |
-| Binary size | `<= 8 MB` | `<= 3 MB` | CMS zip `<= 30 MB` |
+| Binary size | `<= 12 MB` | `<= 3 MB` | CMS zip `<= 30 MB` |
+| Vertex AO `COLOR_0` (u8 VEC4, alpha 255) | on `BLDG__*`, `DECOR__*`, `ZONE__*__MASS`; never on `UNIT__`/`FLOOR__` | - | no `TEXCOORD_1`, no baked AO image |
+| PBR maps | `metallicRoughnessTexture` + `normalTexture` (+`TANGENT` f32 VEC4) + `emissiveTexture` on shells; opaque maps JPEG 4:4:4 q >= 90, PNG only with alpha; shell texel density `>= 64 px/m` | OPAQUE materials (no all-BLEND) | `DECOR__trees` alphaMode `MASK` |
 | Visible draw calls at overview | - | - | `<= 50` |
 | Embedded textures (PNG/JPEG only) | `<= 2048px`, `<= 1.5 MB` | `<= 2048px`, `<= 1.5 MB` | `extensionsUsed = []` |
 | `UNIT__` pick shell | `<= 12` tris | - | - |
 
 ### Runtime WebGL Quality Tiers & Degrade Ladder
-- **GPU detection**: `high` only for discrete GPUs (`NVIDIA`, `Radeon RX/Pro`, `Arc`, `Apple M Pro/Max/Ultra`) on non-touch devices; integrated/mobile/unknown defaults to `mid`; software (`SwiftShader`, `llvmpipe`) defaults to `low`.
+- **GPU detection**: `high` only for discrete GPUs (`NVIDIA`, `Radeon RX/Pro`, `Arc`, `Apple M Pro/Max/Ultra`) on non-touch devices; integrated/mobile/unknown defaults to `medium`; software (`SwiftShader`, `llvmpipe`) defaults to `low`.
 - **Pixel & pass budgets**:
-  - `high`: DPR `<= 2.0` (max `6M` px), MSAA 4x, GTAO on, shadow map `4096`, full bloom.
-  - `mid`: DPR `<= 1.5` (max `2.4M` px), FXAA (no MSAA), GTAO off, shadow map `2048`, half-res bloom. Target `<= 25 ms/frame` (40 fps) on Intel UHD 770.
+  - `high`: DPR `<= 2.0` (max `6M` px), MSAA 4x, shadow map `4096`, full bloom, contact-shadow decals.
+  - `medium`: DPR `<= 1.5` (max `2.4M` px), FXAA (no MSAA), shadow map `2048`, half-res bloom. Target `<= 25 ms/frame` (40 fps) on Intel UHD 770.
   - `low`: DPR `1.0` (max `1.3M` px), no shadows, `context.glb` skipped, bloom off, fallback to 2D if WebGL unavailable.
-- **Static shadow map**: redraw directional shadow map only when solar hour/casters change (`autoUpdate = false` on mid/low), and keep `castShadow = false` on moving vehicles/people.
+- **Static shadow map**: redraw directional shadow map only when solar hour/casters change (`autoUpdate = false` on medium/low), and keep `castShadow = false` on moving vehicles/people.
 - **Render on demand**: 0 idle frames/sec; draw sky dome (`renderOrder: 50`, `depthWrite: false`) after opaque geometry so depth-culling skips covered pixels.

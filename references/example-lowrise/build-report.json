@@ -1,6 +1,6 @@
 {
   "slug": "example-lowrise",
-  "generated_at": "2026-12-10T09:24:07.521845+00:00",
+  "generated_at": "2026-12-11T20:01:50.228821+00:00",
   "with_preview_media": false,
   "unit_count": 14,
   "building_count": 0,
@@ -8,17 +8,18 @@
   "created_images": [],
   "measurements": {
     "project": {
-      "bytes": 127824,
+      "bytes": 312572,
       "triangles": 1524,
       "draw_calls_visible": 8,
       "nodes": 21,
-      "images": 4,
-      "image_bytes": 1889,
+      "images": 11,
+      "image_bytes": 140475,
       "unit_shells": 14,
+      "texel_density_px_per_m": {},
       "floor_groups": 0
     },
     "context": {
-      "bytes": 124268,
+      "bytes": 124104,
       "triangles": 1704,
       "draw_calls_visible": 5,
       "nodes": 3,
@@ -27,7 +28,8 @@
     },
     "total": {
       "triangles": 3228,
-      "draw_calls_visible": 13
+      "draw_calls_visible": 13,
+      "draw_calls_headroom": 37
     }
   },
   "zip_file": "example-lowrise-bundle.zip",
@@ -36,6 +38,6 @@
     "context.glb",
     "project.glb"
   ],
-  "zip_bytes": 37335,
+  "zip_bytes": 112944,
   "validation_ok": true
 }

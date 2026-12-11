@@ -76,6 +76,11 @@ HINTS = {
     "OUTPUT_CONTEXT_SYNTHETIC_SLAB": "context.glb contains a fabricated CONTEXT__park or CONTEXT__water mesh when osm_context has zero parks or water bodies. Regenerate with generate_bundle.py v1.6+ so only real OSM polygons and waterway ribbons are emitted.",
     "OUTPUT_LOWRISE_UNIT_CAMERA_MISSING": "A low-rise unit in behavior.json is missing focus_camera or view_override (eye_m, look_direction_deg), so 'Bay toi' / 'View tu can' / direct 3D click cannot target the house. Regenerate with generate_bundle.py v1.6.1+.",
     "OUTPUT_LABEL_ANCHOR_COLLISION": "Two label anchors or amenity positions are closer than 3 m and the labels will stack. Move one of them in the input and regenerate.",
+    "OUTPUT_SHELL_NO_MR_TEXTURE": "A BLDG__*__SHELL or ZONE__*__MASS material has no metallicRoughnessTexture, so glass and stone read as one flat surface. Regenerate with generate_bundle.py v2.2+ (material_recipes.derive_pbr_maps).",
+    "OUTPUT_NO_VERTEX_AO": "A visible BLDG__*, DECOR__* or ZONE__*__MASS primitive has no COLOR_0 vertex AO, so building bases look as bright as roofs. Regenerate with generate_bundle.py v2.2+ or run scripts/vertex_ao.py <project.glb>.",
+    "OUTPUT_TREE_BLEND_NOT_MASK": "DECOR__trees uses alphaMode BLEND; foliage must use MASK (alphaCutoff 0.5) so depth sorting and shadows stay correct. Regenerate with generate_bundle.py v2.2+.",
+    "OUTPUT_CONTEXT_ALL_BLEND": "Every material in context.glb is alphaMode BLEND; surrounding buildings, roads and parks should be OPAQUE so they write depth and receive fog. Regenerate context.glb with generate_bundle.py v2.2+.",
+    "GLB_CONTEXT_ALL_BLEND": "context.glb has only BLEND materials (transparent surroundings). Regenerate it with generate_bundle.py v2.2+ so materials are OPAQUE.",
     "OUTPUT_AXIS_FOOTPRINT_MISSING": "Every highrise building axis should declare footprint_xz_m (world XZ polygon) so floor-cut renders 0.16 grey sold-out overlays and locks raycast clicks. Regenerate with generate_bundle.py.",
     "REF_AXIS_FLOOR_MISSING": "Every key in buildings[].axes[].floor_keys must match a key in buildings[].floors[]. Fix floor_keys in the input and regenerate.",
     "AMENITY_PICK_AABB_INVALID": "amenities.items[].pick_aabb_m must be [[min_x,min_y,min_z],[max_x,max_y,max_z]] with min < max on all axes. Regenerate with generate_bundle.py.",
@@ -1068,8 +1073,54 @@ def _check_lowrise_unit_cameras(behavior: dict, rep: LintReport) -> None:
             )
 
 
+def _check_photoreal_materials(bundle_dir: str, behavior: dict, rep: LintReport) -> None:
+    ppath = os.path.join(bundle_dir, "project.glb")
+    if os.path.isfile(ppath):
+        try:
+            gltf, _, _ = vb.read_glb(ppath)
+        except vb.GlbError:
+            gltf = None
+        if gltf:
+            mats = gltf.get("materials", [])
+            no_mr: list[str] = []
+            no_ao: list[str] = []
+            tree_blend: list[str] = []
+            for node in gltf.get("nodes", []):
+                name = node.get("name", "")
+                if "mesh" not in node or (node.get("extras") or {}).get("visible") is False:
+                    continue
+                is_shell = (name.startswith("BLDG__") and name.endswith("__SHELL")) or (name.startswith("ZONE__") and name.endswith("__MASS"))
+                wants_ao = name.startswith(("BLDG__", "DECOR__")) or (name.startswith("ZONE__") and name.endswith("__MASS"))
+                for prim in gltf["meshes"][node["mesh"]].get("primitives", []):
+                    mat = mats[prim["material"]] if "material" in prim and prim["material"] < len(mats) else {}
+                    if is_shell and "metallicRoughnessTexture" not in (mat.get("pbrMetallicRoughness") or {}):
+                        no_mr.append(name)
+                    if wants_ao and "COLOR_0" not in prim.get("attributes", {}):
+                        no_ao.append(name)
+                    if name.startswith("DECOR__tree") and mat.get("alphaMode") == "BLEND":
+                        tree_blend.append(name)
+            if no_mr:
+                rep.warn("OUTPUT_SHELL_NO_MR_TEXTURE", "project.glb: %d vỏ thiếu metallicRoughnessTexture: %s" % (len(no_mr), ", ".join(sorted(set(no_mr))[:8])), "$.assets.project")
+            if no_ao:
+                rep.warn("OUTPUT_NO_VERTEX_AO", "project.glb: %d khối hiện thiếu COLOR_0 (AO đỉnh): %s" % (len(no_ao), ", ".join(sorted(set(no_ao))[:8])), "$.assets.project")
+            if tree_blend:
+                rep.warn("OUTPUT_TREE_BLEND_NOT_MASK", "project.glb: %s dùng alphaMode BLEND thay vì MASK" % ", ".join(sorted(set(tree_blend))), "$.assets.project")
+    ctx_asset = (behavior.get("assets") or {}).get("context") if isinstance(behavior.get("assets"), dict) else None
+    cpath = os.path.join(bundle_dir, (ctx_asset or {}).get("path") or "context.glb") if ctx_asset else None
+    if cpath and os.path.isfile(cpath):
+        try:
+            cg, _, _ = vb.read_glb(cpath)
+        except vb.GlbError:
+            cg = None
+        cmats = (cg or {}).get("materials", [])
+        if cmats and all(m.get("alphaMode") == "BLEND" for m in cmats):
+            rep.warn("GLB_CONTEXT_ALL_BLEND", "context.glb: %d/%d vật liệu đều BLEND" % (len(cmats), len(cmats)), "$.assets.context")
+            rep.warn("OUTPUT_CONTEXT_ALL_BLEND", "context.glb trong suốt toàn bộ (8/8 BLEND kiểu cũ) → không ghi depth, không ăn sương", "$.assets.context")
+
+
 def _deep_checks(bundle_dir: str, behavior: dict, rep: LintReport, input_path: str | None) -> None:
     _check_unit_overlap(behavior, _glb_analysis(bundle_dir, behavior), rep)
+    _check_photoreal_materials(bundle_dir, behavior, rep)
     _check_label_collision(behavior, rep)
     _check_axis_footprints(behavior, rep)
     _check_lowrise_unit_cameras(behavior, rep)

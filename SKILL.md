@@ -1,6 +1,6 @@
 ---
 name: proptech-3d-bundle
-version: 2.1.0
+version: 2.2.0
 license: MIT
 description: Use when creating, normalizing, packaging, or validating 3D real-estate bundles (project.glb, context.glb, behavior.json, CMS zip), 3D amenities, floor hover/cut interactions, sky, foliage, and WebGL tiers for PropTech Web and Flutter native. Kích hoạt khi tạo mô hình 3D dự án, tiện ích nội khu, hover/cắt tầng, đóng gói zip CMS hoặc lint đầu vào/đầu ra gói 3D.
 ---
@@ -14,7 +14,7 @@ Sinh, đóng gói và kiểm định gói 3D bất động sản dùng chung cho
 | Tệp trong `<slug>-bundle.zip` | Nội dung | Giới hạn |
 |---|---|---|
 | `behavior.json` | Gốc địa lý, camera, tòa/tầng/trục (`footprint_xz_m`), căn, nắng, tiện ích (`focus_camera`, `pick_aabb_m`) | Schema `1.1`, không ảnh rời, không giá/trạng thái |
-| `project.glb` | Mô hình dự án (hỗ trợ biên dạng tòa cong/đa giác + viền ngoài), texture nhúng sẵn | 150.000 tam giác, 8 MB |
+| `project.glb` | Mô hình dự án (hỗ trợ biên dạng tòa cong/đa giác + viền ngoài), texture nhúng sẵn | 150.000 tam giác, 12 MB |
 | `context.glb` | Nhà, đường, nước, công viên xung quanh | 50.000 tam giác, 3 MB |
 
 Quy trình bắt buộc (đọc `GET` từ Production API, chỉ tải `.zip` thử nghiệm lên Dev/Staging/Local; mỗi bước thoát mã 0):
@@ -35,7 +35,7 @@ Quy tắc v2.0: `fetch_project_inputs.py` tải ảnh phối cảnh và mặt b�
 
 All 3D textures are embedded in `project.glb`; the zip holds ONLY 3 files:
 1. `behavior.json`: schema `"1.1"`, `origin_geo`, `camera`, `buildings[]` (`footprint_xz_m`, `axes[].footprint_xz_m`, `floor_keys`), `zones[]`, `units[]` (`pick_aabb_m`, low-rise `focus_camera` + `view_override`), `sun`, `amenities` (`focus_camera`, `pick_aabb_m`), `connectivity`, `quality_tiers`; zero loose image paths, zero price/status keys.
-2. `project.glb`: plain glTF 2.0, `extensionsUsed = []`, `<= 150,000` tris, `<= 8 MB`, embedded images `<= 2048px`. `BLDG__<tower>__SHELL` visible; `FLOOR__` and `UNIT__<code>` hidden (`UNIT__ <= 12` tris, height `<= 0.15m`).
+2. `project.glb`: plain glTF 2.0, `extensionsUsed = []`, `<= 150,000` tris, `<= 12 MB`, embedded images `<= 2048px`; `COLOR_0` vertex AO (not on `UNIT__`/`FLOOR__`), MR/normal/emissive JPEG 4:4:4, `TANGENT`, foliage `MASK`, optional `render_style`. `BLDG__<tower>__SHELL` visible; `FLOOR__` and `UNIT__<code>` hidden (`UNIT__ <= 12` tris, height `<= 0.15m`).
 3. `context.glb`: plain glTF 2.0, `<= 50,000` tris, `<= 3 MB`: `CONTEXT__buildings`, `CONTEXT__roads`, `CONTEXT__trees`, plus real OSM `CONTEXT__water`, `CONTEXT__park`, `CONTEXT__rails`.
 
 Also emitted: `build-report.json`, `validation-report.json`, `<slug>-bundle.zip` (flat, ready for `POST /api/cms/projects/{id}/map3d-bundle/`). `--with-preview-media` adds `layouts/` and `amenities/` PNGs for offline demos.
@@ -50,4 +50,6 @@ Self-checks: `python3 scripts/lint_io.py --selfcheck`, `python3 scripts/validate
 - [Amenities, Sky & Foliage Recipes](references/amenity-and-foliage-recipes.md)
 - [Data Intake & CMS Packaging](references/intake-and-cms-packaging.md)
 - [Validation & Visual Checklist](references/validation-checklist.md)
+- [Photoreal Material Recipes](references/photoreal-material-recipes.md)
+- [Blender Geometry Nodes Pipeline](references/blender-geometry-nodes.md)
 - Examples: [Highrise](references/example-highrise/behavior.json), [Lowrise](references/example-lowrise/behavior.json)

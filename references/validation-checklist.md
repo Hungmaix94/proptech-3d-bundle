@@ -14,7 +14,7 @@ python3 -m unittest discover -s tests -v
 | Group | Codes | Meaning |
 |---|---|---|
 | EC-1 GLB Binary | `GLB_MAGIC`, `GLB_VERSION`, `GLB_LENGTH`, `GLB_CHUNK_ORDER`, `GLB_CHUNK_OVERRUN`, `GLB_JSON_CHUNK`, `GLB_JSON_PARSE`, `GLB_ASSET_VERSION` | Corrupt or non-2.0 GLB structure |
-| EC-2 Budgets | `BUDGET_TRIANGLES`, `BUDGET_BYTES`, `BUDGET_TOTAL_TRIANGLES`, `BUDGET_DRAW_CALLS`, `BUDGET_IMAGE_DIM`, `BUDGET_IMAGE_BYTES` | Exceeds `150k/50k/200k` tris, `8MB/3MB`, `50` draw calls, `2048px`, or `1.5MB` images |
+| EC-2 Budgets | `BUDGET_TRIANGLES`, `BUDGET_BYTES`, `BUDGET_TOTAL_TRIANGLES`, `BUDGET_DRAW_CALLS`, `BUDGET_IMAGE_DIM`, `BUDGET_IMAGE_BYTES` | Exceeds `150k/50k/200k` tris, `12 MB/3MB`, `50` draw calls, `2048px`, or `1.5MB` images |
 | EC-3 / EC-4 Links & Dupes | `UNIT_NODE_MISSING`, `UNIT_NODE_ORPHAN`, `UNIT_CODE_DUPLICATE`, `UNIT_NODE_REF_DUPLICATE`, `NODE_NAME_DUPLICATE`, `NODE_NAME_CHARSET` | Broken `units[]` <-> `UNIT__` links or invalid `[A-Za-z0-9_-]` node names |
 | EC-5 / OQ Forbidden Keys | `FORBIDDEN_LIVE_KEY`, `FORBIDDEN_SLICE_KEY`, `FORBIDDEN_ROUTE_KEY` | Live price/status, `slice_y_m`, or baked `polyline`/`travel_minutes` found in JSON |
 | EC-6 Extensions & Embedded | `GLB_EXTENSION_REQUIRED`, `GLB_EXTENSION_USED`, `GLB_MATERIAL_EXTENSION`, `GLB_IMAGE_MIME`, `GLB_IMAGE_EXTERNAL`, `GLB_BUFFER_EXTERNAL` | Requires `extensionsUsed=[]`, PNG/JPEG only, embedded buffers/images |

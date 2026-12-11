@@ -1,6 +1,7 @@
 import contextlib
 import io
 import json
+import os
 import shutil
 import tempfile
 import sys
@@ -10,8 +11,11 @@ from pathlib import Path
 SKILL_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SKILL_DIR / "scripts"))
 
+import generate_bundle  # noqa: E402
 import lint_io  # noqa: E402
+import lint_io_selfcheck  # noqa: E402
 import lint_io_selfcheck as sc  # noqa: E402
+import validate_bundle as vb  # noqa: E402
 
 
 class TestLintIo(unittest.TestCase):

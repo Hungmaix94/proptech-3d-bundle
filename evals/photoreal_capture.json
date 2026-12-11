@@ -1,0 +1,93 @@
+{
+  "version": "1.0",
+  "purpose": "Mốc đo photoreal (REQ-11): 3 chế độ trời x 3 camera cố định, chụp bằng viewer Three.js hoặc Blender 5.3.1 headless (scripts/blender_build_bundle.py --capture).",
+  "reference_images": {
+    "status": "chưa có ảnh CĐT",
+    "note": "Khi chủ đầu tư cung cấp ảnh phối cảnh, đặt vào evals/reference/<slug>/<camera>-<mood>.png và ghi SSIM vào captures/<slug>/report.json."
+  },
+  "moods": [
+    {
+      "key": "day",
+      "label": "Ban ngày",
+      "sun_elevation_deg": 58,
+      "sun_azimuth_deg": 150,
+      "exposure": 1.0,
+      "fog_density": 0.0025
+    },
+    {
+      "key": "sunset",
+      "label": "Chiều vàng",
+      "sun_elevation_deg": 9,
+      "sun_azimuth_deg": 262,
+      "exposure": 1.15,
+      "fog_density": 0.004
+    },
+    {
+      "key": "night",
+      "label": "Lên đèn",
+      "sun_elevation_deg": -12,
+      "sun_azimuth_deg": 300,
+      "exposure": 1.35,
+      "fog_density": 0.006
+    }
+  ],
+  "cameras": [
+    {
+      "key": "overview",
+      "position_m": [
+        210.0,
+        120.0,
+        230.0
+      ],
+      "target_m": [
+        0.0,
+        12.0,
+        0.0
+      ],
+      "fov_deg": 45
+    },
+    {
+      "key": "street",
+      "position_m": [
+        48.0,
+        2.2,
+        62.0
+      ],
+      "target_m": [
+        0.0,
+        14.0,
+        0.0
+      ],
+      "fov_deg": 55
+    },
+    {
+      "key": "plaza",
+      "position_m": [
+        -70.0,
+        18.0,
+        40.0
+      ],
+      "target_m": [
+        10.0,
+        6.0,
+        -10.0
+      ],
+      "fov_deg": 50
+    }
+  ],
+  "output": {
+    "dir": "evals/captures/<slug>/",
+    "name": "<camera>-<mood>.png",
+    "size_px": [
+      1280,
+      720
+    ],
+    "report": "report.json with baseline sha256 per image; ssim: null until reference images exist"
+  },
+  "metrics": [
+    "ssim",
+    "draw_calls_visible (validate_bundle.py, not renderer.info)",
+    "project_bytes",
+    "triangles"
+  ]
+}

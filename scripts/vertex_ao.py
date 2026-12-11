@@ -23,6 +23,7 @@ DEFAULT_VOXEL_M = 1.0
 MIN_ELEVATION_SIN = 0.30
 ORIGIN_OFFSET_FACTOR = 0.5
 CLEARANCE_FACTOR = 1.05
+AO_CONTRAST_POWER = 1.5
 _CELL_SPAN = 1 << 21
 _CELL_HALF = 1 << 20
 _IDENTITY = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]]
@@ -127,9 +128,11 @@ def compute_vertex_ao(
             dy = t[1] * d[0] + n[1] * d[1] + b[1] * d[2]
             dz = t[2] * d[0] + n[2] * d[1] + b[2] * d[2]
             blocked = False
-            if dy < -1e-6 and oy > -1e-6:
-                if (oy / -dy) <= radius_m:
+            if dy < -1e-9:
+                if oy <= 0.0 or (oy / -dy) <= radius_m:
                     blocked = True
+            elif oy < 0.0 and dy > 1e-9 and (-oy / dy) <= radius_m:
+                blocked = True
             if not blocked:
                 t_start = max(0.0, (clearance - offset) / max(d[1], MIN_ELEVATION_SIN))
                 for s in range(1, steps + 1):
@@ -147,7 +150,7 @@ def compute_vertex_ao(
             if not blocked:
                 visible_w += w
         visibility = visible_w / total_w if total_w > 0 else 1.0
-        ao = 1.0 - strength * (1.0 - visibility)
+        ao = 1.0 - strength * math.pow(max(0.0, 1.0 - visibility), AO_CONTRAST_POWER)
         ao = max(0.0, min(1.0, ao))
         cache[key] = ao
         out[idx] = ao

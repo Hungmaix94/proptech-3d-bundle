@@ -1,6 +1,6 @@
 {
   "skill_name": "proptech-3d-bundle",
-  "version": "2.0",
+  "version": "2.2",
   "evals": [
     {
       "id": 1,
@@ -105,6 +105,17 @@
         "Sets castShadow = false on the whole life layer, uses InstancedMesh with preallocated buffers and zero per-frame allocation",
         "Loads behavior.json and project.glb first, attaches context.glb after the first interactive frame, skips it under quality=low, and caches behavior.json",
         "Lists a test per action using the Per-Action Test Checklist in validation-checklist.md"
+      ]
+    },
+    {
+      "id": 11,
+      "slug": "photoreal_pbr_vertex_ao_capture",
+      "prompt": "Dựng lại gói 3D với AO đỉnh COLOR_0, MR/normal/emissive JPEG 4:4:4, bối cảnh OPAQUE, rồi chụp mốc Ban ngày/Chiều vàng/Lên đèn ở 3 camera cố định theo evals/photoreal_capture.json.",
+      "expectations": [
+        "project.glb <= 12 MB, extensionsUsed = [], <= 50 visible draw calls (validate_bundle.py --strict 0/0)",
+        "Every BLDG__*, DECOR__* and ZONE__*__MASS primitive has COLOR_0 (u8 VEC4); no COLOR_0 on UNIT__/FLOOR__",
+        "Shell materials carry metallicRoughnessTexture + normalTexture (+TANGENT) + emissiveTexture; opaque maps are JPEG 4:4:4 quality >= 90",
+        "Captures Day/Sunset/Night x 3 cameras saved under evals/captures/<slug>/; SSIM vs developer renders recorded only when reference images exist, otherwise the report says 'chưa có ảnh CĐT'"
       ]
     }
   ]

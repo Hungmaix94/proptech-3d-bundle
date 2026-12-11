@@ -261,7 +261,7 @@
     },
     "units": {
       "type": "array",
-      "minItems": 1,
+      "minItems": 0,
       "items": {
         "$ref": "#/$defs/unit"
       }
@@ -779,6 +779,52 @@
             }
           },
           "description": "Góc nhìn tổng của MapLibre; center cách origin_geo ≤ 2 km."
+        }
+      }
+    },
+    "render_style": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Tuỳ chọn (schema 1.2): tham số hiển thị photoreal; viewer kẹp theo đúng khoảng ở đây.",
+      "properties": {
+        "exposure": {
+          "type": "number",
+          "minimum": 0.2,
+          "maximum": 3,
+          "description": "Phơi sáng tone mapping"
+        },
+        "env_intensity": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 4,
+          "description": "Cường độ môi trường HDR"
+        },
+        "sky_preset": {
+          "type": "string",
+          "enum": [
+            "day",
+            "sunset",
+            "night"
+          ],
+          "description": "Bầu trời mặc định"
+        },
+        "ao_strength": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Độ mạnh AO đỉnh, chỉ dùng lúc dựng gói (viewer bỏ qua)"
+        },
+        "fog_density": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 0.02,
+          "description": "Mật độ sương FogExp2"
+        },
+        "sun_color_temp_k": {
+          "type": "number",
+          "minimum": 2000,
+          "maximum": 10000,
+          "description": "Nhiệt độ màu mặt trời (K)"
         }
       }
     }

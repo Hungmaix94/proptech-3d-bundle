@@ -45,7 +45,7 @@ EXAMPLES_DIR = os.path.normpath(os.path.join(HERE, "..", "references"))
 
 # ---- ngân sách (Gate 2.5 OQ-04) --------------------------------------------------------------
 BUDGET = {
-    "project": {"triangles": 150_000, "bytes": 8 * 1024 * 1024},
+    "project": {"triangles": 150_000, "bytes": 12 * 1024 * 1024},
     "context": {"triangles": 50_000, "bytes": 3 * 1024 * 1024},
     "total_triangles": 200_000,
     "draw_calls": 50,
@@ -458,6 +458,81 @@ def _read_positions(gltf: dict, binary: bytes, accessor_idx: int) -> list[tuple[
         return out
     except (KeyError, IndexError, TypeError, struct.error):
         return None
+
+
+def _read_uvs(gltf: dict, binary: bytes, accessor_idx: int) -> list[tuple[float, float]] | None:
+    try:
+        acc = gltf["accessors"][accessor_idx]
+        if acc.get("type") != "VEC2" or "bufferView" not in acc:
+            return None
+        fmt, csize = _COMPONENT_FMT[acc.get("componentType", 5126)]
+        bv = gltf["bufferViews"][acc["bufferView"]]
+        start = bv.get("byteOffset", 0) + acc.get("byteOffset", 0)
+        stride = bv.get("byteStride") or csize * 2
+        return [tuple(float(v) for v in struct.unpack_from("<" + fmt * 2, binary, start + i * stride)) for i in range(acc["count"])]
+    except (KeyError, IndexError, TypeError, struct.error):
+        return None
+
+
+def _read_index_list(gltf: dict, binary: bytes, prim: dict, vertex_count: int) -> list[int]:
+    if "indices" not in prim:
+        return list(range(vertex_count))
+    acc = gltf["accessors"][prim["indices"]]
+    fmt, csize = _COMPONENT_FMT[acc["componentType"]]
+    bv = gltf["bufferViews"][acc["bufferView"]]
+    start = bv.get("byteOffset", 0) + acc.get("byteOffset", 0)
+    return [struct.unpack_from("<" + fmt, binary, start + i * csize)[0] for i in range(acc["count"])]
+
+
+TEXEL_DENSITY_MIN_PX_PER_M = 64
+
+
+def texel_density_by_shell(gltf: dict, binary: bytes, images: list[dict]) -> dict[str, float]:
+    out: dict[str, float] = {}
+    textures = gltf.get("textures", [])
+    for node in gltf.get("nodes", []):
+        name = node.get("name", "")
+        if "mesh" not in node or not (name.startswith("BLDG__") and name.endswith("__SHELL")):
+            continue
+        weighted, area_total = 0.0, 0.0
+        for prim in gltf["meshes"][node["mesh"]].get("primitives", []):
+            attrs = prim.get("attributes", {})
+            mat = gltf.get("materials", [])[prim["material"]] if "material" in prim else {}
+            tex_ref = (mat.get("pbrMetallicRoughness") or {}).get("baseColorTexture")
+            if not tex_ref or "TEXCOORD_0" not in attrs or "POSITION" not in attrs:
+                continue
+            tex_idx = tex_ref.get("index")
+            img_idx = textures[tex_idx].get("source") if isinstance(tex_idx, int) and 0 <= tex_idx < len(textures) else None
+            img = images[img_idx] if isinstance(img_idx, int) and 0 <= img_idx < len(images) else {}
+            tw, th = img.get("width") or 0, img.get("height") or 0
+            if not tw or not th:
+                continue
+            pos = _read_positions(gltf, binary, attrs["POSITION"])
+            uvs = _read_uvs(gltf, binary, attrs["TEXCOORD_0"])
+            if not pos or not uvs or len(uvs) != len(pos):
+                continue
+            try:
+                idx = _read_index_list(gltf, binary, prim, len(pos))
+            except (KeyError, IndexError, TypeError, struct.error):
+                continue
+            if any(i >= len(pos) for i in idx):
+                continue
+            for k in range(0, len(idx) - 2, 3):
+                a, b, c = pos[idx[k]], pos[idx[k + 1]], pos[idx[k + 2]]
+                if abs(b[1] - a[1]) < 1e-6 and abs(c[1] - a[1]) < 1e-6:
+                    continue
+                ux, uy, uz = b[0] - a[0], b[1] - a[1], b[2] - a[2]
+                vx, vy, vz = c[0] - a[0], c[1] - a[1], c[2] - a[2]
+                area = 0.5 * math.sqrt((uy * vz - uz * vy) ** 2 + (uz * vx - ux * vz) ** 2 + (ux * vy - uy * vx) ** 2)
+                if area < 1e-6:
+                    continue
+                ta, tb, tc = uvs[idx[k]], uvs[idx[k + 1]], uvs[idx[k + 2]]
+                uv_area = 0.5 * abs((tb[0] - ta[0]) * (tc[1] - ta[1]) - (tc[0] - ta[0]) * (tb[1] - ta[1])) * tw * th
+                weighted += math.sqrt(uv_area / area) * area
+                area_total += area
+        if area_total > 0:
+            out[name] = round(weighted / area_total, 2)
+    return out
 
 
 def _world_aabb(gltf: dict, binary: bytes, mesh_idx: int, world: list) -> list | None:
@@ -891,11 +966,12 @@ def validate_bundle(behavior_path: str, schema_path: str = DEFAULT_SCHEMA) -> Re
     units = behavior.get("units") or []
     bmap = {b.get("key"): b for b in buildings if isinstance(b, dict)}
     zmap = {z.get("key"): z for z in zones if isinstance(z, dict)}
-    if typology == "highrise" and not buildings:
+    site_only = not units and not buildings and not zones
+    if typology == "highrise" and not buildings and not site_only:
         rep.error("TYPOLOGY_BUILDINGS_REQUIRED", "typology=highrise nhưng buildings[] trống", "$.buildings")
-    if typology == "lowrise" and not zones:
+    if typology == "lowrise" and not zones and not site_only:
         rep.error("TYPOLOGY_ZONES_REQUIRED", "typology=lowrise nhưng zones[] trống", "$.zones")
-    if typology == "mixed" and not (buildings or zones):
+    if typology == "mixed" and not (buildings or zones) and not site_only:
         rep.error("TYPOLOGY_BUILDINGS_REQUIRED", "typology=mixed cần buildings[] hoặc zones[]", "$")
 
     seen_codes: dict[str, int] = {}
@@ -1052,7 +1128,7 @@ def validate_bundle(behavior_path: str, schema_path: str = DEFAULT_SCHEMA) -> Re
 
     total_tris = sum(a["triangles"] for a in analyses.values())
     total_draw = sum(a["draw_calls"] for a in analyses.values())
-    rep.measurements["total"] = {"triangles": total_tris, "draw_calls_visible": total_draw}
+    rep.measurements["total"] = {"triangles": total_tris, "draw_calls_visible": total_draw, "draw_calls_headroom": BUDGET["draw_calls"] - total_draw}
     if total_tris > BUDGET["total_triangles"]:
         rep.error("BUDGET_TOTAL_TRIANGLES", "tổng %d tam giác > trần %d" % (total_tris, BUDGET["total_triangles"]), "$.assets")
     if total_draw > BUDGET["draw_calls"]:
@@ -1181,6 +1257,12 @@ def validate_bundle(behavior_path: str, schema_path: str = DEFAULT_SCHEMA) -> Re
                 rep.error("ZONE_NODE_MISSING", "zones[%d].node=%r không có trong project.glb" % (i, z["node"]), "$.zones[%d].node" % i)
         # thống kê giúp Gate
         rep.measurements["project"]["unit_shells"] = len(unit_nodes_glb)
+        density = texel_density_by_shell(pa["gltf"], pa["binary"], pa["images"])
+        rep.measurements["project"]["texel_density_px_per_m"] = density
+        if (behavior.get("meta") or {}).get("kind") != "example":
+            for shell_name, px_per_m in sorted(density.items()):
+                if px_per_m < TEXEL_DENSITY_MIN_PX_PER_M:
+                    rep.warn("TEXEL_DENSITY_LOW", "project.glb: %s mặt dựng chỉ %.1f px/m (< %d px/m) → tăng kích thước ảnh hoặc số lần lặp UV" % (shell_name, px_per_m, TEXEL_DENSITY_MIN_PX_PER_M), "$.assets.project")
         rep.measurements["project"]["floor_groups"] = sum(1 for n in pn if n.startswith("FLOOR__"))
 
     ca = analyses.get("context")

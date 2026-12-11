@@ -27,6 +27,8 @@ if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
 import lint_io  # noqa: E402
+import material_recipes  # noqa: E402
+import vertex_ao  # noqa: E402
 import package_cms_zip  # noqa: E402
 import validate_bundle as vb  # noqa: E402
 
@@ -210,7 +212,16 @@ def make_clean_png(width: int, height: int, pattern: str = "ground", arch_style:
                         rgb = (148, 104, 68) if (ly % 7 != 0) else (118, 80, 50)
                     raw.extend(rgb)
     elif pattern == "facade":
-        bay_w = max(16, width // 4)
+        st = arch_style if isinstance(arch_style, dict) else {}
+        f_wall = _rgb(st, "wall_rgb", (146, 152, 144))
+        f_trim = _rgb(st, "trim_rgb", (212, 206, 194))
+        f_belt = _rgb(st, "ground_floor_rgb", (168, 132, 92))
+        f_frame = _rgb(st, "frame_rgb", (178, 172, 162))
+        f_mullion = _rgb(st, "mullion_rgb", (218, 212, 200))
+        f_win_a = _rgb(st, "window_rgb", (66, 110, 148))
+        f_win_b = (min(255, f_win_a[0] + 16), min(255, f_win_a[1] + 18), min(255, f_win_a[2] + 18))
+        f_slab = (max(0, f_trim[0] - 66), max(0, f_trim[1] - 64), max(0, f_trim[2] - 60))
+        bay_w = max(16, width // 8)
         fl_h = max(16, height // 8)
         for y in range(height):
             raw.append(0)
@@ -219,18 +230,18 @@ def make_clean_png(width: int, height: int, pattern: str = "ground", arch_style:
             ry = (y % fl_h) / float(fl_h)
             for x in range(width):
                 if edge_y or x < 8 or x >= width - 8:
-                    raw.extend((178, 172, 162))
+                    raw.extend(f_frame)
                     continue
                 rx = (x % bay_w) / float(bay_w)
                 if ry < 0.10:
-                    rgb = (168, 132, 92) if (fl_idx % 3 == 0) else (212, 206, 194)
+                    rgb = f_belt if (fl_idx % 3 == 0) else f_trim
                 elif ry > 0.88:
-                    rgb = (146, 142, 134)
+                    rgb = f_slab
                 elif rx < 0.08 or rx > 0.92 or abs(rx - 0.5) < 0.03:
-                    rgb = (218, 212, 200)
+                    rgb = f_mullion
                 else:
                     warm = ((fl_idx * 7 + (x // bay_w) * 3) % 5 == 0) and ry > 0.35
-                    rgb = (146, 152, 144) if warm else ((66, 110, 148) if ry < 0.5 else (82, 128, 166))
+                    rgb = f_wall if warm else (f_win_a if ry < 0.5 else f_win_b)
                 raw.extend(rgb)
     elif pattern == "ground":
         for y in range(height):
@@ -402,20 +413,109 @@ def _road_segment_to_box(x0: float, z0: float, x1: float, z1: float, width_m: fl
     return ((x0 + x1) / 2.0, y, (z0 + z1) / 2.0, max(0.5, seg_len), h, float(width_m), yaw_deg)
 
 
+DEFAULT_AO_STRENGTH = 0.8
+ATLAS_REGION_RECIPES: list[tuple] = []
+
+
+def _opaque_image_blob(blob: bytes) -> tuple[bytes, str]:
+    if blob[:8] != b"\x89PNG\r\n\x1a\n":
+        return blob, "image/jpeg"
+    decoded = vb.png_decode_rgb(blob)
+    if decoded is None:
+        return blob, "image/png"
+    w, h, ch, data = decoded
+    if ch == 4 and any(data[i] != 255 for i in range(3, len(data), 4)):
+        return blob, "image/png"
+    return material_recipes.encode_texture(w, h, bytes(data), ch)
+
+
+def _rgba_png(png_blob: bytes) -> bytes:
+    w, h, ch, data = vb.png_decode_rgb(png_blob)
+    if ch == 4:
+        return png_blob
+    rgba = bytearray()
+    for i in range(0, len(data), 3):
+        rgba += data[i: i + 3] + b"\xff"
+    return material_recipes.encode_png(w, h, bytes(rgba), 4)
+
+
+def _pbr_texture_set(gb: "RichGlbBuilder", base_png: bytes, regions: list[tuple] | None) -> tuple[int, int, int, int]:
+    w, h, ch, data = vb.png_decode_rgb(base_png)
+    rgb = bytes(data) if ch == 3 else bytes(data[i] for i in range(len(data)) if i % 4 != 3)
+    mr, nm, em = material_recipes.derive_pbr_maps(w, h, rgb, regions)
+    t_base = gb.image(*material_recipes.encode_texture(w, h, rgb, 3))
+    t_mr = gb.image(*material_recipes.encode_texture(w, h, mr, 3))
+    t_nm = gb.image(*material_recipes.encode_texture(w, h, nm, 3))
+    t_em = gb.image(*material_recipes.encode_texture(w, h, em, 3))
+    return t_base, t_mr, t_nm, t_em
+
+
 class RichGlbBuilder(vb.GlbBuilder):
     """Mở rộng GlbBuilder với NORMAL, TEXCOORD_0 và đa giác phẳng."""
 
-    def material(self, rgba, metallic=0.0, roughness=0.8, texture: int | None = None, double_sided: bool = False) -> int:
+    def material(
+        self,
+        rgba,
+        metallic=0.0,
+        roughness=0.8,
+        texture: int | None = None,
+        double_sided: bool = False,
+        mr_texture: int | None = None,
+        normal_texture: int | None = None,
+        emissive_texture: int | None = None,
+        emissive_factor: list[float] | None = None,
+        alpha_mask: bool = False,
+    ) -> int:
         pbr = {"baseColorFactor": list(rgba), "metallicFactor": metallic, "roughnessFactor": roughness}
         if texture is not None:
             pbr["baseColorTexture"] = {"index": texture}
+        if mr_texture is not None:
+            pbr["metallicRoughnessTexture"] = {"index": mr_texture}
         mat: dict = {"name": "mat_%d" % len(self.materials), "pbrMetallicRoughness": pbr}
-        if len(rgba) >= 4 and rgba[3] < 0.999:
+        if normal_texture is not None:
+            mat["normalTexture"] = {"index": normal_texture, "scale": 1.0}
+        if emissive_texture is not None:
+            mat["emissiveTexture"] = {"index": emissive_texture}
+            mat["emissiveFactor"] = list(emissive_factor or [1.0, 1.0, 1.0])
+        if alpha_mask:
+            mat["alphaMode"] = "MASK"
+            mat["alphaCutoff"] = 0.5
+        elif len(rgba) >= 4 and rgba[3] < 0.999:
             mat["alphaMode"] = "BLEND"
         if double_sided:
             mat["doubleSided"] = True
         self.materials.append(mat)
         return len(self.materials) - 1
+
+    def _prim_from_data(self, pos: list, nrm: list, uvs: list, idx: list, material: int) -> dict:
+        pos_blob = b"".join(struct.pack("<fff", *p) for p in pos)
+        nrm_blob = b"".join(struct.pack("<fff", *n) for n in nrm)
+        uv_blob = b"".join(struct.pack("<ff", *u) for u in uvs)
+        use32 = len(pos) > 65535
+        idx_blob = b"".join(struct.pack("<I" if use32 else "<H", i) for i in idx)
+        xs, ys, zs = zip(*pos)
+        pos_bv = self._buffer_view(pos_blob, 34962)
+        nrm_bv = self._buffer_view(nrm_blob, 34962)
+        uv_bv = self._buffer_view(uv_blob, 34962)
+        idx_bv = self._buffer_view(idx_blob, 34963)
+        self.accessors.append({
+            "bufferView": pos_bv, "componentType": 5126, "count": len(pos), "type": "VEC3",
+            "min": [min(xs), min(ys), min(zs)], "max": [max(xs), max(ys), max(zs)],
+        })
+        pa = len(self.accessors) - 1
+        self.accessors.append({"bufferView": nrm_bv, "componentType": 5126, "count": len(nrm), "type": "VEC3"})
+        na = len(self.accessors) - 1
+        self.accessors.append({"bufferView": uv_bv, "componentType": 5126, "count": len(uvs), "type": "VEC2"})
+        ua = len(self.accessors) - 1
+        self.accessors.append({"bufferView": idx_bv, "componentType": 5125 if use32 else 5123, "count": len(idx), "type": "SCALAR"})
+        ia = len(self.accessors) - 1
+        attrs = {"POSITION": pa, "NORMAL": na, "TEXCOORD_0": ua}
+        if self.materials[material].get("normalTexture") is not None:
+            tangents = material_recipes.compute_tangents(pos, nrm, uvs, idx)
+            tan_bv = self._buffer_view(b"".join(struct.pack("<ffff", *t) for t in tangents), 34962)
+            self.accessors.append({"bufferView": tan_bv, "componentType": 5126, "count": len(tangents), "type": "VEC4"})
+            attrs["TANGENT"] = len(self.accessors) - 1
+        return {"attributes": attrs, "indices": ia, "material": material, "mode": 4}
 
     def _add_mesh_buffers(
         self,
@@ -425,39 +525,7 @@ class RichGlbBuilder(vb.GlbBuilder):
         indices: list[int],
         material: int,
     ) -> int:
-        pos_blob = b"".join(struct.pack("<fff", *p) for p in positions)
-        nrm_blob = b"".join(struct.pack("<fff", *n) for n in normals)
-        uv_blob = b"".join(struct.pack("<ff", *u) for u in uvs)
-        use32 = len(positions) > 65535
-        idx_blob = b"".join(struct.pack("<I" if use32 else "<H", i) for i in indices)
-
-        xs, ys, zs = zip(*positions)
-        pos_bv = self._buffer_view(pos_blob, 34962)
-        nrm_bv = self._buffer_view(nrm_blob, 34962)
-        uv_bv = self._buffer_view(uv_blob, 34962)
-        idx_bv = self._buffer_view(idx_blob, 34963)
-
-        self.accessors.append({
-            "bufferView": pos_bv, "componentType": 5126, "count": len(positions), "type": "VEC3",
-            "min": [min(xs), min(ys), min(zs)], "max": [max(xs), max(ys), max(zs)],
-        })
-        pos_acc = len(self.accessors) - 1
-        self.accessors.append({"bufferView": nrm_bv, "componentType": 5126, "count": len(normals), "type": "VEC3"})
-        nrm_acc = len(self.accessors) - 1
-        self.accessors.append({"bufferView": uv_bv, "componentType": 5126, "count": len(uvs), "type": "VEC2"})
-        uv_acc = len(self.accessors) - 1
-        self.accessors.append({"bufferView": idx_bv, "componentType": 5125 if use32 else 5123, "count": len(indices), "type": "SCALAR"})
-        idx_acc = len(self.accessors) - 1
-
-        self.meshes.append({
-            "name": "mesh_%d" % len(self.meshes),
-            "primitives": [{
-                "attributes": {"POSITION": pos_acc, "NORMAL": nrm_acc, "TEXCOORD_0": uv_acc},
-                "indices": idx_acc,
-                "material": material,
-                "mode": 4,
-            }],
-        })
+        self.meshes.append({"name": "mesh_%d" % len(self.meshes), "primitives": [self._prim_from_data(positions, normals, uvs, indices, material)]})
         return len(self.meshes) - 1
 
     def boxes_to_mesh_data(
@@ -586,28 +654,7 @@ class RichGlbBuilder(vb.GlbBuilder):
             if not boxes:
                 continue
             pos, nrm, uvs, idx = self.boxes_to_mesh_data(boxes, uv_scale=uv_scale, top_uv_bounds=top_uv)
-            pos_blob = b"".join(struct.pack("<fff", *p) for p in pos)
-            nrm_blob = b"".join(struct.pack("<fff", *n) for n in nrm)
-            uv_blob = b"".join(struct.pack("<ff", *u) for u in uvs)
-            use32 = len(pos) > 65535
-            idx_blob = b"".join(struct.pack("<I" if use32 else "<H", i) for i in idx)
-            xs, ys, zs = zip(*pos)
-            pos_bv = self._buffer_view(pos_blob, 34962)
-            nrm_bv = self._buffer_view(nrm_blob, 34962)
-            uv_bv = self._buffer_view(uv_blob, 34962)
-            idx_bv = self._buffer_view(idx_blob, 34963)
-            self.accessors.append({
-                "bufferView": pos_bv, "componentType": 5126, "count": len(pos), "type": "VEC3",
-                "min": [min(xs), min(ys), min(zs)], "max": [max(xs), max(ys), max(zs)],
-            })
-            pa = len(self.accessors) - 1
-            self.accessors.append({"bufferView": nrm_bv, "componentType": 5126, "count": len(nrm), "type": "VEC3"})
-            na = len(self.accessors) - 1
-            self.accessors.append({"bufferView": uv_bv, "componentType": 5126, "count": len(uvs), "type": "VEC2"})
-            ua = len(self.accessors) - 1
-            self.accessors.append({"bufferView": idx_bv, "componentType": 5125 if use32 else 5123, "count": len(idx), "type": "SCALAR"})
-            ia = len(self.accessors) - 1
-            prims.append({"attributes": {"POSITION": pa, "NORMAL": na, "TEXCOORD_0": ua}, "indices": ia, "material": mat, "mode": 4})
+            prims.append(self._prim_from_data(pos, nrm, uvs, idx, mat))
         self.meshes.append({"name": "mesh_%d" % len(self.meshes), "primitives": prims})
         return self._attach_node(name, len(self.meshes) - 1, visible=visible, parent=parent, extras=extras)
 
@@ -891,28 +938,7 @@ class RichGlbBuilder(vb.GlbBuilder):
         for (pos, nrm, uvs, idx), mat in parts:
             if not pos or not idx:
                 continue
-            pos_blob = b"".join(struct.pack("<fff", *p) for p in pos)
-            nrm_blob = b"".join(struct.pack("<fff", *n) for n in nrm)
-            uv_blob = b"".join(struct.pack("<ff", *u) for u in uvs)
-            use32 = len(pos) > 65535
-            idx_blob = b"".join(struct.pack("<I" if use32 else "<H", i) for i in idx)
-            xs, ys, zs = zip(*pos)
-            pos_bv = self._buffer_view(pos_blob, 34962)
-            nrm_bv = self._buffer_view(nrm_blob, 34962)
-            uv_bv = self._buffer_view(uv_blob, 34962)
-            idx_bv = self._buffer_view(idx_blob, 34963)
-            self.accessors.append({
-                "bufferView": pos_bv, "componentType": 5126, "count": len(pos), "type": "VEC3",
-                "min": [min(xs), min(ys), min(zs)], "max": [max(xs), max(ys), max(zs)],
-            })
-            pa = len(self.accessors) - 1
-            self.accessors.append({"bufferView": nrm_bv, "componentType": 5126, "count": len(nrm), "type": "VEC3"})
-            na = len(self.accessors) - 1
-            self.accessors.append({"bufferView": uv_bv, "componentType": 5126, "count": len(uvs), "type": "VEC2"})
-            ua = len(self.accessors) - 1
-            self.accessors.append({"bufferView": idx_bv, "componentType": 5125 if use32 else 5123, "count": len(idx), "type": "SCALAR"})
-            ia = len(self.accessors) - 1
-            prims.append({"attributes": {"POSITION": pa, "NORMAL": na, "TEXCOORD_0": ua}, "indices": ia, "material": mat, "mode": 4})
+            prims.append(self._prim_from_data(pos, nrm, uvs, idx, mat))
         self.meshes.append({"name": "mesh_%d" % len(self.meshes), "primitives": prims})
         return self._attach_node(name, len(self.meshes) - 1, visible=visible, parent=parent, extras=extras)
 
@@ -974,6 +1000,10 @@ UV_STONE_TRIM = (0.53, 0.53, 0.97, 0.73)
 UV_WROUGHT_IRON = (0.53, 0.76, 0.97, 0.83)
 UV_DARK_GLASS = (0.53, 0.85, 0.97, 0.91)
 UV_TEAK_WOOD = (0.53, 0.93, 0.97, 0.98)
+ATLAS_REGION_RECIPES.extend([
+    UV_SHOP_WALL + ("stone_wall",), UV_TOWN_WALL + ("plaster_wall",), UV_SLATE_ROOF + ("slate_roof",), UV_TERRA_ROOF + ("terracotta_roof",),
+    UV_STONE_TRIM + ("trim",), UV_WROUGHT_IRON + ("wrought_iron",), UV_DARK_GLASS + ("glass",), UV_TEAK_WOOD + ("teak_wood",),
+])
 
 
 def _build_detailed_house_mesh(
@@ -1531,6 +1561,8 @@ def _default_behavior_skeleton(cfg: dict, with_preview_media: bool = False) -> d
             "kind": meta_kind,
         },
     }
+    if isinstance(cfg.get("render_style"), dict):
+        behavior["render_style"] = dict(cfg["render_style"])
 
     if typology in ("highrise", "mixed"):
         b_out = []
@@ -1752,36 +1784,38 @@ def _default_behavior_skeleton(cfg: dict, with_preview_media: bool = False) -> d
 
 def _build_project_from_behavior(behavior: dict, out_dir: str, cfg: dict | None = None) -> dict[str, list]:
     gb = RichGlbBuilder()
-    tex_px = 128 if (behavior.get("meta") or {}).get("kind") == "example" else 512
+    is_example = (behavior.get("meta") or {}).get("kind") == "example"
+    tex_px = 128 if is_example else 512
+    fac_w, fac_h = (256, 128) if is_example else (1024, 512)
     arch_style = (cfg or {}).get("architecture_style") if isinstance(cfg, dict) else None
     g_img_path = (cfg or {}).get("ground_plan_image") if isinstance(cfg, dict) else None
     if isinstance(g_img_path, str) and os.path.isfile(g_img_path):
         with open(g_img_path, "rb") as gfh:
             g_bytes = gfh.read()
-        g_mime = "image/jpeg" if g_img_path.lower().endswith((".jpg", ".jpeg")) else "image/png"
-        t_ground = gb.image(g_bytes, mime=g_mime)
+        t_ground = gb.image(g_bytes, "image/png" if g_bytes[:8] == b"\x89PNG\r\n\x1a\n" else "image/jpeg")
     else:
-        t_ground = gb.image(make_clean_png(min(256, tex_px), min(256, tex_px), "ground"))
-    t_facade = gb.image(make_clean_png(tex_px, tex_px, "facade"))
-    t_atlas = gb.image(make_clean_png(tex_px, tex_px, "arch_atlas", arch_style=arch_style))
-    t_layout = gb.image(make_clean_png(128, 128, "layout"))
+        t_ground = gb.image(_rgba_png(make_clean_png(min(256, tex_px), min(256, tex_px), "ground")), "image/png")
+    t_facade, t_facade_mr, t_facade_nm, t_facade_em = _pbr_texture_set(gb, make_clean_png(fac_w, fac_h, "facade", arch_style=arch_style), None)
+    t_atlas, t_atlas_mr, t_atlas_nm, t_atlas_em = _pbr_texture_set(gb, make_clean_png(tex_px, tex_px, "arch_atlas", arch_style=arch_style), ATLAS_REGION_RECIPES)
+    t_layout = gb.image(*_opaque_image_blob(make_clean_png(128, 128, "layout")))
+    t_leaf = gb.image(material_recipes.encode_png(96, 96, material_recipes.leaf_card_rgba(96), 4), "image/png")
 
     m_ground = gb.material([1.0, 1.0, 1.0, 1.0], roughness=0.94, texture=t_ground)
     m_sidewalk = gb.material([0.78, 0.76, 0.72, 1.0], roughness=0.88)
     m_road = gb.material([0.27, 0.29, 0.32, 1.0], roughness=0.9)
-    m_shell = gb.material([0.98, 0.98, 1.0, 1.0], roughness=0.48, texture=t_facade)
+    m_shell = gb.material([0.98, 0.98, 1.0, 1.0], roughness=1.0, texture=t_facade, mr_texture=t_facade_mr, normal_texture=t_facade_nm, emissive_texture=t_facade_em)
     m_floor_ext = gb.material([0.92, 0.90, 0.86, 1.0], roughness=0.58, texture=t_facade)
     m_floor_slab = gb.material([1.0, 1.0, 1.0, 1.0], roughness=0.75, texture=t_layout)
     m_unit = gb.material([0.20, 0.60, 0.95, 0.58], roughness=0.35, double_sided=True)
-    m_house_atlas = gb.material([1.0, 1.0, 1.0, 1.0], roughness=0.58, texture=t_atlas)
+    m_house_atlas = gb.material([1.0, 1.0, 1.0, 1.0], roughness=1.0, texture=t_atlas, mr_texture=t_atlas_mr, normal_texture=t_atlas_nm, emissive_texture=t_atlas_em)
     m_am_struct = gb.material([0.95, 0.94, 0.91, 1.0], roughness=0.56)
     m_am_water = gb.material([0.36, 0.72, 0.90, 0.78], roughness=0.14)
     m_am_accent = gb.material([0.30, 0.64, 0.42, 1.0], roughness=0.78)
     m_plaza = gb.material([0.89, 0.84, 0.75, 1.0], roughness=0.84)
     m_trunk = gb.material([0.42, 0.30, 0.20, 1.0], roughness=0.9)
-    m_crown = gb.material([0.26, 0.60, 0.30, 1.0], roughness=0.85)
-    m_blossom = gb.material([0.84, 0.28, 0.24, 1.0], roughness=0.80)
-    m_purple = gb.material([0.72, 0.40, 0.78, 1.0], roughness=0.82)
+    m_crown = gb.material([0.26, 0.60, 0.30, 1.0], roughness=0.85, texture=t_leaf, alpha_mask=True, double_sided=True)
+    m_blossom = gb.material([0.84, 0.28, 0.24, 1.0], roughness=0.80, texture=t_leaf, alpha_mask=True, double_sided=True)
+    m_purple = gb.material([0.72, 0.40, 0.78, 1.0], roughness=0.82, texture=t_leaf, alpha_mask=True, double_sided=True)
 
     bounds = behavior["camera"]["constraints"]["bounds_m"]
     gw = bounds["max_x"] - bounds["min_x"]
@@ -2192,7 +2226,9 @@ def _build_project_from_behavior(behavior: dict, out_dir: str, cfg: dict | None 
                 gb.node_boxes_uv(uname, [sh_args], m_unit, visible=False, parent=grp)
 
     proj_path = os.path.join(out_dir, behavior["assets"]["project"]["path"])
-    gb.write(proj_path)
+    ao_strength = float(((cfg or {}).get("render_style") or {}).get("ao_strength", DEFAULT_AO_STRENGTH)) if isinstance(cfg, dict) else DEFAULT_AO_STRENGTH
+    proj_gltf, proj_bin, _ = vertex_ao.apply_vertex_ao(gb.gltf(generator="proptech-3d-bundle/generate_bundle.py"), bytes(gb.binary), strength=ao_strength)
+    vb.write_glb(proj_path, proj_gltf, proj_bin)
 
     pa = vb.analyze_glb(*vb.read_glb(proj_path))
     picks: dict[str, list] = {}
@@ -2224,14 +2260,14 @@ def _build_context_from_behavior(behavior: dict, out_dir: str, osm_ctx: dict | N
     if not behavior["assets"].get("context"):
         return
     gb = RichGlbBuilder()
-    m_bld = gb.material([0.84, 0.85, 0.88, 0.62], roughness=0.88)
-    m_roof = gb.material([0.62, 0.53, 0.49, 0.70], roughness=0.84)
-    m_road = gb.material([0.45, 0.47, 0.51, 0.34], roughness=0.95)
-    m_rail = gb.material([0.38, 0.36, 0.35, 0.55], roughness=0.85)
-    m_water = gb.material([0.32, 0.63, 0.86, 0.78], roughness=0.22)
-    m_park = gb.material([0.50, 0.72, 0.43, 0.48], roughness=0.95)
-    m_trunk = gb.material([0.43, 0.31, 0.21, 0.88], roughness=0.9)
-    m_crown = gb.material([0.28, 0.59, 0.33, 0.84], roughness=0.85)
+    m_bld = gb.material([0.84, 0.85, 0.88, 1.0], roughness=0.88)
+    m_roof = gb.material([0.62, 0.53, 0.49, 1.0], roughness=0.84)
+    m_road = gb.material([0.45, 0.47, 0.51, 1.0], roughness=0.95)
+    m_rail = gb.material([0.38, 0.36, 0.35, 1.0], roughness=0.85)
+    m_water = gb.material([0.32, 0.63, 0.86, 1.0], roughness=0.22)
+    m_park = gb.material([0.50, 0.72, 0.43, 1.0], roughness=0.95)
+    m_trunk = gb.material([0.43, 0.31, 0.21, 1.0], roughness=0.9)
+    m_crown = gb.material([0.28, 0.59, 0.33, 1.0], roughness=0.85)
 
     bounds = behavior["camera"]["constraints"]["bounds_m"]
     span = max(bounds["max_x"] - bounds["min_x"], bounds["max_z"] - bounds["min_z"])

@@ -38,6 +38,7 @@ def good_highrise_cfg() -> dict:
                 {"key": "02", "label": "Axis 02", "polygon_m": [[2, -12], [14, -12], [14, -2], [2, -2]], "look_direction_deg": 45},
             ],
         }],
+        "trees": [{"position_m": [24.0, 0.0, -26.0], "species": "shade-broadleaf", "scale": 1.0}, {"position_m": [-26.0, 0.0, -24.0], "species": "blossom-tree", "scale": 0.9}],
         "amenities": [
             {"key": "pool", "kind": "resort-pool", "label": "Pool", "position_m": [35.0, 0.0, 15.0], "size_m": [20.0, 12.0, 1.5], "order": 1, "priority": 1},
             {"key": "park", "kind": "park-plaza", "label": "Park", "position_m": [-35.0, 0.0, 18.0], "size_m": [22.0, 16.0, 3.0], "order": 2, "priority": 2},
@@ -316,6 +317,32 @@ def check_bad_outputs(r: Runner, bundles: dict, tmp: str) -> None:
     _mutate_behavior(d, lambda b: b["units"][0].pop("view_override", None))
     rep_locam = lint_io.lint_output(d)
     r.check("căn thấp tầng thiếu view_override -> OUTPUT_LOWRISE_UNIT_CAMERA_MISSING", "OUTPUT_LOWRISE_UNIT_CAMERA_MISSING" in _codes(rep_locam))
+    def _drop_mr(gltf, binary):
+        for m in gltf["materials"]:
+            m["pbrMetallicRoughness"].pop("metallicRoughnessTexture", None)
+
+    def _drop_ao(gltf, binary):
+        for mesh in gltf["meshes"]:
+            for pr in mesh["primitives"]:
+                pr["attributes"].pop("COLOR_0", None)
+
+    def _tree_blend(gltf, binary):
+        for m in gltf["materials"]:
+            if m.get("alphaMode") == "MASK":
+                m["alphaMode"] = "BLEND"
+
+    def _ctx_blend(gltf, binary):
+        for m in gltf["materials"]:
+            m["alphaMode"] = "BLEND"
+
+    for label, layer, fn, code in (("vỏ thiếu MR", "project", _drop_mr, "OUTPUT_SHELL_NO_MR_TEXTURE"), ("thiếu COLOR_0", "project", _drop_ao, "OUTPUT_NO_VERTEX_AO"),
+                                   ("cây BLEND", "project", _tree_blend, "OUTPUT_TREE_BLEND_NOT_MASK"), ("context toàn BLEND", "context", _ctx_blend, "OUTPUT_CONTEXT_ALL_BLEND"),
+                                   ("context toàn BLEND (GLB)", "context", _ctx_blend, "GLB_CONTEXT_ALL_BLEND")):
+        d = _copy(hi_dir, tmp, "bad-pr-" + code.lower())
+        vb._mutate_glb(d, layer, fn)
+        vb._refresh_assets(d)
+        rep_pr = lint_io.lint_output(d)
+        r.check("%s -> %s (warning)" % (label, code), any(f["code"] == code and f["level"] == "warning" for f in rep_pr.findings), str(sorted(_codes(rep_pr))))
     rep = lint_io.lint_output(os.path.join(hi_dir, "demo-highrise-bundle.zip"), fix=True)
     r.check("--fix trên .zip bị từ chối có gợi ý", any(f["agent_fix_hint"] and f["level"] == "error" for f in rep.findings))
     cfg, cp, _ = bundles["hi"]

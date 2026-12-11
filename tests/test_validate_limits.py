@@ -83,7 +83,7 @@ class TestValidateLimits(unittest.TestCase):
         rep = vb.validate_bundle(os.path.join(d, "behavior.json"))
         self.assertNotIn("BUDGET_BYTES", rep.codes())
         d2 = self._example("plus-one")
-        _bundle_bytes_with_project_size(d2, TWELVE_MB + 1)
+        _bundle_bytes_with_project_size(d2, TWELVE_MB + 4)
         rep2 = vb.validate_bundle(os.path.join(d2, "behavior.json"))
         self.assertIn("BUDGET_BYTES", rep2.codes())
 
