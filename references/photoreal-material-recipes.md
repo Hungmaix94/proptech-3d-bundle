@@ -38,3 +38,7 @@ Pixel classification (`classify_pixel`) picks a recipe from the base colour when
 ## 4. Texel density
 
 `validate_bundle.py` measures `sqrt(uv_area * texW * texH / world_area)` per shell triangle (area-weighted) and warns `TEXEL_DENSITY_LOW` under 64 px/m for production bundles. The default facade atlas is 1024x512 (8 bays x 8 floors) tiled 3x across the plan width and one tile per 8 m of height, which yields ~96-135 px/m on 30 m towers.
+
+## 5. Exceptions
+
+- Tiny MR/normal atlases (`<= 64 px` on the short side, e.g. rooftop or street-furniture atlases of a few hundred bytes) stay PNG: lossless costs less than a JPEG header and `jpeg_baseline` gains nothing. `vertex_ao.py --jpeg` keeps every PNG under 128 px and every PNG with real alpha; `generate_bundle.py` embeds a `ground_plan_image` as JPEG 4:4:4 q92 only when the PNG has no alpha (otherwise the RGBA PNG is kept so transparent corners survive). `validate_bundle.py` decodes baseline JPEG ground plans (`jpeg_decode_rgb`) for the border-white check; progressive JPEG still raises `GROUND_IMAGE_UNCHECKED`.

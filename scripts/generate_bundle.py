@@ -213,35 +213,69 @@ def make_clean_png(width: int, height: int, pattern: str = "ground", arch_style:
                     raw.extend(rgb)
     elif pattern == "facade":
         st = arch_style if isinstance(arch_style, dict) else {}
-        f_wall = _rgb(st, "wall_rgb", (146, 152, 144))
-        f_trim = _rgb(st, "trim_rgb", (212, 206, 194))
-        f_belt = _rgb(st, "ground_floor_rgb", (168, 132, 92))
-        f_frame = _rgb(st, "frame_rgb", (178, 172, 162))
+        f_wall = _rgb(st, "wall_rgb", (214, 206, 192))
+        f_trim = _rgb(st, "trim_rgb", (232, 226, 214))
+        f_band = _rgb(st, "ground_floor_rgb", (198, 186, 166))
+        f_frame = _rgb(st, "frame_rgb", (82, 70, 58))
         f_mullion = _rgb(st, "mullion_rgb", (218, 212, 200))
         f_win_a = _rgb(st, "window_rgb", (66, 110, 148))
-        f_win_b = (min(255, f_win_a[0] + 16), min(255, f_win_a[1] + 18), min(255, f_win_a[2] + 18))
-        f_slab = (max(0, f_trim[0] - 66), max(0, f_trim[1] - 64), max(0, f_trim[2] - 60))
-        bay_w = max(16, width // max(1, facade_bays))
-        fl_h = max(16, height // max(1, facade_floors))
+        f_win_b = (min(255, f_win_a[0] + 22), min(255, f_win_a[1] + 26), min(255, f_win_a[2] + 28))
+        f_win_hi = (min(255, f_win_a[0] + 58), min(255, f_win_a[1] + 62), min(255, f_win_a[2] + 60))
+        f_course = (max(0, f_wall[0] - 7), max(0, f_wall[1] - 7), max(0, f_wall[2] - 7))
+        f_slab = (max(0, f_trim[0] - 70), max(0, f_trim[1] - 66), max(0, f_trim[2] - 60))
+        bays = max(1, facade_bays)
+        floors = max(1, facade_floors)
+        bay_w = max(16, width // bays)
+        fl_h = max(16, height // floors)
+        line = max(2, round(min(bay_w, fl_h) * 0.016))
+        frame_px = max(2, round(fl_h * 0.024))
+        mullion_px = max(2, round(bay_w * 0.018))
+        sill_px = max(2, round(fl_h * 0.03))
+        win_x0, win_x1 = int(bay_w * 0.16), int(bay_w * 0.84)
+        win_y0, win_y1 = int(fl_h * 0.38), int(fl_h * 0.80)
+        transom_y = int(fl_h * 0.58)
         for y in range(height):
             raw.append(0)
             edge_y = y < 8 or y >= height - 8
-            fl_idx = y // fl_h
-            ry = (y % fl_h) / float(fl_h)
+            ly = y % fl_h
+            ry = ly / float(fl_h)
             for x in range(width):
                 if edge_y or x < 8 or x >= width - 8:
-                    raw.extend(f_frame)
+                    raw.extend(f_trim)
                     continue
-                rx = (x % bay_w) / float(bay_w)
-                if ry < 0.10:
-                    rgb = f_belt if (fl_idx % 3 == 0) else f_trim
-                elif ry > 0.88:
+                lx = x % bay_w
+                if ry < 0.06:
+                    rgb = f_trim
+                elif ry < 0.08:
                     rgb = f_slab
-                elif rx < 0.08 or rx > 0.92 or abs(rx - 0.5) < 0.03:
-                    rgb = f_mullion
+                elif ry < 0.30:
+                    grain = ((lx * 7 + ly * 13) % 5) - 2
+                    rgb = f_course if (ly % 10 == 0 or (lx + (ly // 10) * 13) % 26 == 0) else (max(0, min(255, f_wall[0] + grain)), max(0, min(255, f_wall[1] + grain)), max(0, min(255, f_wall[2] + grain)))
+                elif ly < win_y0:
+                    rgb = f_band if ly >= win_y0 - sill_px else f_trim
+                elif ly < win_y1:
+                    if lx < win_x0 or lx >= win_x1:
+                        rgb = f_wall if (lx % 9 != 0) else f_course
+                    elif lx < win_x0 + frame_px or lx >= win_x1 - frame_px or ly < win_y0 + frame_px or ly >= win_y1 - frame_px:
+                        rgb = (min(255, f_frame[0] + 18), min(255, f_frame[1] + 16), min(255, f_frame[2] + 14)) if ly < win_y0 + frame_px else f_frame
+                    elif abs(lx - (win_x0 + win_x1) // 2) < mullion_px or abs(ly - transom_y) < max(1, mullion_px // 2 + 1):
+                        rgb = f_mullion
+                    else:
+                        gy = (ly - win_y0) / float(max(1, win_y1 - win_y0))
+                        gx = (lx - win_x0) / float(max(1, win_x1 - win_x0))
+                        reflect = max(0.0, 1.0 - abs(gx - 0.62 + gy * 0.35) * 3.2)
+                        tone = min(1.0, gy * 0.9 + reflect * 0.35)
+                        base_glass = tuple(int(round(f_win_a[k] + (f_win_b[k] - f_win_a[k]) * tone)) for k in range(3))
+                        if gy < 0.16 and gx > 0.08 + gy * 2.0:
+                            rgb = tuple(int(round(base_glass[k] + (f_win_hi[k] - base_glass[k]) * (1.0 - gy / 0.16))) for k in range(3))
+                        elif (gy * 8.0) % 1.0 < 0.05:
+                            rgb = (max(0, base_glass[0] - 12), max(0, base_glass[1] - 12), max(0, base_glass[2] - 10))
+                        else:
+                            rgb = base_glass
+                elif ly < win_y1 + sill_px:
+                    rgb = f_band
                 else:
-                    warm = ((fl_idx * 7 + (x // bay_w) * 3) % 5 == 0) and ry > 0.35
-                    rgb = f_wall if warm else (f_win_a if ry < 0.5 else f_win_b)
+                    rgb = f_wall if ((lx + ly) % 17 != 0) else f_course
                 raw.extend(rgb)
     elif pattern == "ground":
         for y in range(height):
@@ -1794,7 +1828,7 @@ def _build_project_from_behavior(behavior: dict, out_dir: str, cfg: dict | None 
     if isinstance(g_img_path, str) and os.path.isfile(g_img_path):
         with open(g_img_path, "rb") as gfh:
             g_bytes = gfh.read()
-        t_ground = gb.image(g_bytes, "image/png" if g_bytes[:8] == b"\x89PNG\r\n\x1a\n" else "image/jpeg")
+        t_ground = gb.image(*_opaque_image_blob(g_bytes))
     else:
         t_ground = gb.image(_rgba_png(make_clean_png(min(256, tex_px), min(256, tex_px), "ground")), "image/png")
     needs_facade = bool(behavior.get("buildings"))

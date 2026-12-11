@@ -246,6 +246,234 @@ def _sample_block(plane: list[float], width: int, height: int, x0: int, y0: int)
     return block
 
 
+class _BitReader:
+    def __init__(self, data: bytes, pos: int) -> None:
+        self.data = data
+        self.pos = pos
+        self.acc = 0
+        self.nbits = 0
+
+    def read_bit(self) -> int:
+        if self.nbits == 0:
+            if self.pos >= len(self.data):
+                return 0
+            byte = self.data[self.pos]
+            self.pos += 1
+            if byte == 0xFF:
+                nxt = self.data[self.pos] if self.pos < len(self.data) else 0
+                if nxt == 0:
+                    self.pos += 1
+                elif 0xD0 <= nxt <= 0xD7:
+                    self.pos += 1
+                    byte = self.data[self.pos] if self.pos < len(self.data) else 0
+                    self.pos += 1
+            self.acc = byte
+            self.nbits = 8
+        self.nbits -= 1
+        return (self.acc >> self.nbits) & 1
+
+    def read_bits(self, n: int) -> int:
+        v = 0
+        for _ in range(n):
+            v = (v << 1) | self.read_bit()
+        return v
+
+    def align(self) -> None:
+        self.nbits = 0
+
+
+def _decode_huffman_table(bits: list[int], vals: list[int]) -> dict[tuple[int, int], int]:
+    table: dict[tuple[int, int], int] = {}
+    code = 0
+    k = 0
+    for length in range(1, 17):
+        for _ in range(bits[length - 1]):
+            table[(length, code)] = vals[k]
+            code += 1
+            k += 1
+        code <<= 1
+    return table
+
+
+def _read_symbol(reader: _BitReader, table: dict[tuple[int, int], int]) -> int:
+    code = 0
+    for length in range(1, 17):
+        code = (code << 1) | reader.read_bit()
+        sym = table.get((length, code))
+        if sym is not None:
+            return sym
+    raise ValueError("huffman code not found")
+
+
+def _extend(value: int, size: int) -> int:
+    if size == 0:
+        return 0
+    return value if value >= (1 << (size - 1)) else value - (1 << size) + 1
+
+
+_IDCT_COS = [[math.cos((2 * x + 1) * u * math.pi / 16.0) * (1.0 / math.sqrt(2.0) if u == 0 else 1.0) for u in range(8)] for x in range(8)]
+
+
+def _idct_block_fast(coeffs: list[int]) -> list[float]:
+    if not any(coeffs[1:]):
+        dc = coeffs[0] / 8.0
+        return [dc] * 64
+    rows = [[sum(_IDCT_COS[x][u] * coeffs[v * 8 + u] for u in range(8)) for x in range(8)] for v in range(8)]
+    out = [0.0] * 64
+    for y in range(8):
+        cy = _IDCT_COS[y]
+        for x in range(8):
+            out[y * 8 + x] = 0.25 * sum(cy[v] * rows[v][x] for v in range(8))
+    return out
+
+
+def decode_rgb(blob: bytes) -> tuple[int, int, bytes]:
+    if blob[:2] != b"\xFF\xD8":
+        raise ValueError("not a JPEG stream")
+    i = 2
+    quant: dict[int, list[int]] = {}
+    huff: dict[tuple[int, int], dict] = {}
+    comps: list[dict] = []
+    width = height = 0
+    restart_interval = 0
+    scan_start = -1
+    while i + 4 <= len(blob):
+        if blob[i] != 0xFF:
+            i += 1
+            continue
+        marker = blob[i + 1]
+        if marker == 0xD8 or 0xD0 <= marker <= 0xD7 or marker == 0x01:
+            i += 2
+            continue
+        seg_len = struct.unpack_from(">H", blob, i + 2)[0]
+        body = blob[i + 4: i + 2 + seg_len]
+        if marker == 0xDB:
+            j = 0
+            while j < len(body):
+                precision = body[j] >> 4
+                tid = body[j] & 0x0F
+                j += 1
+                count = 64 * (2 if precision else 1)
+                raw = body[j: j + count]
+                j += count
+                vals = list(struct.unpack(">64H", raw)) if precision else list(raw)
+                tbl = [0] * 64
+                for k in range(64):
+                    tbl[ZIGZAG[k]] = vals[k]
+                quant[tid] = tbl
+        elif marker == 0xC4:
+            j = 0
+            while j < len(body):
+                tc = body[j] >> 4
+                th = body[j] & 0x0F
+                bits = list(body[j + 1: j + 17])
+                total = sum(bits)
+                vals = list(body[j + 17: j + 17 + total])
+                huff[(tc, th)] = _decode_huffman_table(bits, vals)
+                j += 17 + total
+        elif marker == 0xC0 or marker == 0xC1:
+            height, width = struct.unpack_from(">HH", body, 1)
+            n = body[5]
+            for c in range(n):
+                cid, hv, tq = body[6 + 3 * c], body[7 + 3 * c], body[8 + 3 * c]
+                comps.append({"id": cid, "h": hv >> 4, "v": hv & 0x0F, "tq": tq})
+        elif marker == 0xC2:
+            raise ValueError("progressive JPEG not supported")
+        elif marker == 0xDD:
+            restart_interval = struct.unpack_from(">H", body, 0)[0]
+        elif marker == 0xDA:
+            ns = body[0]
+            for c in range(ns):
+                cid, tables = body[1 + 2 * c], body[2 + 2 * c]
+                for comp in comps:
+                    if comp["id"] == cid:
+                        comp["td"] = tables >> 4
+                        comp["ta"] = tables & 0x0F
+            scan_start = i + 2 + seg_len
+            break
+        i += 2 + seg_len
+    if scan_start < 0 or not comps or width == 0:
+        raise ValueError("JPEG scan not found")
+    hmax = max(c["h"] for c in comps)
+    vmax = max(c["v"] for c in comps)
+    mcu_w, mcu_h = 8 * hmax, 8 * vmax
+    mcus_x = (width + mcu_w - 1) // mcu_w
+    mcus_y = (height + mcu_h - 1) // mcu_h
+    planes = []
+    for c in comps:
+        pw = mcus_x * c["h"] * 8
+        ph = mcus_y * c["v"] * 8
+        planes.append(bytearray(pw * ph))
+        c["pw"] = pw
+        c["ph"] = ph
+        c["pred"] = 0
+    reader = _BitReader(blob, scan_start)
+    mcu_count = 0
+    for my in range(mcus_y):
+        for mx in range(mcus_x):
+            if restart_interval and mcu_count > 0 and mcu_count % restart_interval == 0:
+                reader.align()
+                while reader.pos + 1 < len(blob) and blob[reader.pos] == 0xFF and 0xD0 <= blob[reader.pos + 1] <= 0xD7:
+                    reader.pos += 2
+                for c in comps:
+                    c["pred"] = 0
+            for ci, c in enumerate(comps):
+                dc_tab = huff[(0, c["td"])]
+                ac_tab = huff[(1, c["ta"])]
+                q = quant[c["tq"]]
+                for by in range(c["v"]):
+                    for bx in range(c["h"]):
+                        coeffs = [0] * 64
+                        size = _read_symbol(reader, dc_tab)
+                        diff = _extend(reader.read_bits(size), size) if size else 0
+                        c["pred"] += diff
+                        coeffs[0] = c["pred"] * q[0]
+                        k = 1
+                        while k < 64:
+                            rs = _read_symbol(reader, ac_tab)
+                            run, size = rs >> 4, rs & 0x0F
+                            if size == 0:
+                                if run == 15:
+                                    k += 16
+                                    continue
+                                break
+                            k += run
+                            if k > 63:
+                                break
+                            coeffs[ZIGZAG[k]] = _extend(reader.read_bits(size), size) * q[ZIGZAG[k]]
+                            k += 1
+                        block = _idct_block_fast(coeffs)
+                        px0 = (mx * c["h"] + bx) * 8
+                        py0 = (my * c["v"] + by) * 8
+                        plane = planes[ci]
+                        pw = c["pw"]
+                        for yy in range(8):
+                            row = (py0 + yy) * pw + px0
+                            for xx in range(8):
+                                plane[row + xx] = max(0, min(255, int(round(block[yy * 8 + xx] + 128.0))))
+            mcu_count += 1
+    out = bytearray(width * height * 3)
+    if len(comps) == 1:
+        c = comps[0]
+        for y in range(height):
+            for x in range(width):
+                v = planes[0][y * c["pw"] + x]
+                o = 3 * (y * width + x)
+                out[o] = out[o + 1] = out[o + 2] = v
+        return width, height, bytes(out)
+    cy, cb, cr = comps[0], comps[1], comps[2]
+    for y in range(height):
+        for x in range(width):
+            yv = planes[0][(y * cy["v"] // vmax) * cy["pw"] + (x * cy["h"] // hmax)]
+            bv = planes[1][(y * cb["v"] // vmax) * cb["pw"] + (x * cb["h"] // hmax)] - 128
+            rv = planes[2][(y * cr["v"] // vmax) * cr["pw"] + (x * cr["h"] // hmax)] - 128
+            o = 3 * (y * width + x)
+            out[o] = max(0, min(255, int(round(yv + 1.402 * rv))))
+            out[o + 1] = max(0, min(255, int(round(yv - 0.344136 * bv - 0.714136 * rv))))
+            out[o + 2] = max(0, min(255, int(round(yv + 1.772 * bv))))
+    return width, height, bytes(out)
+
+
 def jpeg_info(blob: bytes) -> dict:
     if blob[:2] != b"\xFF\xD8":
         raise ValueError("not a JPEG stream")

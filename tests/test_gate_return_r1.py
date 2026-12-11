@@ -64,8 +64,19 @@ class TestGateReturnR1(unittest.TestCase):
         self.assertGreaterEqual(frame / total, 0.02)
         self.assertGreaterEqual(mullion / total, 0.01)
         glass_rows = [y for y in range(8, h - 8) if sum(1 for p in px[y * w + 8: y * w + w - 8] if p[2] > p[0] + 10) > (w - 16) * 0.3]
-        wall_fill_in_glass_rows = sum(1 for y in glass_rows for p in px[y * w + 8: y * w + w - 8] if _near(p, BEIGE_STYLE["wall_rgb"]))
-        self.assertLessEqual(wall_fill_in_glass_rows / max(1.0, float(len(glass_rows) * (w - 16))), 0.08)
+        self.assertTrue(glass_rows)
+        islands = 0
+        for y in glass_rows:
+            row = px[y * w: y * w + w]
+            is_glass = [p[2] > p[0] + 10 for p in row]
+            for x in range(8, w - 8):
+                if not _near(row[x], BEIGE_STYLE["wall_rgb"]):
+                    continue
+                left = any(is_glass[k] for k in range(max(0, x - 6), x))
+                right = any(is_glass[k] for k in range(x + 1, min(w, x + 7)))
+                if left and right:
+                    islands += 1
+        self.assertLessEqual(islands / float(len(glass_rows) * (w - 16)), 0.02)
         distinct = len(set(inner))
         self.assertGreaterEqual(distinct, 24)
 

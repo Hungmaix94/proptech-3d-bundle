@@ -198,6 +198,10 @@ def jpeg_info(blob: bytes) -> dict:
     return jpeg_baseline.jpeg_info(blob)
 
 
+def decode_jpeg_rgb(blob: bytes) -> tuple[int, int, bytes]:
+    return jpeg_baseline.decode_rgb(blob)
+
+
 def downsample_rgb(width: int, height: int, rgb: bytes, factor: int = 2) -> tuple[int, int, bytes]:
     if factor <= 1:
         return width, height, rgb

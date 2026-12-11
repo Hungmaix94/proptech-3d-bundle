@@ -701,6 +701,16 @@ def point_in_polygon(pt: tuple[float, float], poly: list) -> bool:
     return inside
 
 
+def jpeg_decode_rgb(blob: bytes):
+    """Giải mã JPEG baseline (stdlib, jpeg_baseline.py) về (w, h, 3, bytes); progressive/hỏng → None."""
+    try:
+        import jpeg_baseline
+        w, h, rgb = jpeg_baseline.decode_rgb(blob)
+    except Exception:
+        return None
+    return (w, h, 3, rgb)
+
+
 def png_decode_rgb(blob: bytes):
     """Giải mã PNG 8-bit RGB/RGBA không interlace (stdlib). Trả (w, h, kênh, bytes dữ liệu) hoặc None."""
     if blob[:8] != b"\x89PNG\r\n\x1a\n":
@@ -819,9 +829,9 @@ def check_map_base_and_facade(behavior: dict, pa: dict | None, rep: "Report") ->
         blob = _material_image_blob(gltf, binary, mat)
         if not blob:
             continue
-        decoded = png_decode_rgb(blob[0]) if blob[1] == "image/png" else None
+        decoded = png_decode_rgb(blob[0]) if blob[1] == "image/png" else jpeg_decode_rgb(blob[0])
         if decoded is None:
-            rep.warn("GROUND_IMAGE_UNCHECKED", "ảnh nền DECOR__ground không phải PNG 8-bit RGB/RGBA không interlace → không kiểm được viền chữ/logo bằng máy; kiểm bằng mắt", "$.assets.project")
+            rep.warn("GROUND_IMAGE_UNCHECKED", "ảnh nền DECOR__ground không phải PNG 8-bit RGB/RGBA không interlace hoặc JPEG baseline → không kiểm được viền chữ/logo bằng máy; kiểm bằng mắt", "$.assets.project")
             continue
         ratio = ground_border_white_ratio(decoded)
         if ratio > GROUND_BORDER_WHITE_MAX_RATIO:
