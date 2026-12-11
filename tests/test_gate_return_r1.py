@@ -77,7 +77,6 @@ class TestGateReturnR1(unittest.TestCase):
                 fh.write(generate_bundle.make_clean_png(256, 256, "ground"))
             cfg = lint_io_selfcheck.good_highrise_cfg()
             cfg["ground_plan_image"] = rgb_png
-            cfg["ground_uv_corners_m"] = [[-120.0, -120.0], [120.0, -120.0], [120.0, 120.0], [-120.0, 120.0]]
             cfg_path = os.path.join(tmp, "cfg.json")
             with open(cfg_path, "w", encoding="utf-8") as fh:
                 json.dump(cfg, fh)
