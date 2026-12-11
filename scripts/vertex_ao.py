@@ -1,0 +1,331 @@
+#!/usr/bin/env python3
+"""vertex_ao.py — AO bán cầu theo đỉnh (COLOR_0 u8 VEC4) cho BLDG__*, DECOR__*, ZONE__*__MASS; thuần stdlib, tất định."""
+from __future__ import annotations
+
+import argparse
+import math
+import os
+import struct
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+
+import validate_bundle as vb  # noqa: E402
+
+AO_PREFIXES = ("BLDG__", "DECOR__")
+AO_ZONE_SUFFIX = "__MASS"
+SKIP_PREFIXES = ("UNIT__", "FLOOR__")
+DEFAULT_RAYS = 16
+DEFAULT_RADIUS_M = 12.0
+DEFAULT_VOXEL_M = 1.0
+MIN_ELEVATION_SIN = 0.30
+ORIGIN_OFFSET_FACTOR = 0.5
+CLEARANCE_FACTOR = 1.05
+_CELL_SPAN = 1 << 21
+_CELL_HALF = 1 << 20
+_IDENTITY = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]]
+
+
+def hemisphere_directions(count: int = DEFAULT_RAYS, seed: int = 7) -> list[tuple[float, float, float]]:
+    golden = math.pi * (3.0 - math.sqrt(5.0))
+    phase = (seed * 0.61803398875) % 1.0
+    dirs = []
+    for i in range(count):
+        z = 1.0 - (i + 0.5) / float(count)
+        z = max(MIN_ELEVATION_SIN, math.sqrt(z))
+        r = math.sqrt(max(0.0, 1.0 - z * z))
+        ang = golden * i + phase * 2.0 * math.pi
+        dirs.append((round(r * math.cos(ang), 9), round(z, 9), round(r * math.sin(ang), 9)))
+    return dirs
+
+
+def quantize_ao(value: float) -> int:
+    if value != value:
+        return 255
+    return max(0, min(255, int(round(value * 255.0))))
+
+
+def _cell_key(ix: int, iy: int, iz: int) -> int:
+    return ((ix + _CELL_HALF) * _CELL_SPAN + (iy + _CELL_HALF)) * _CELL_SPAN + (iz + _CELL_HALF)
+
+
+def _voxelize(tris: list[tuple], voxel_m: float) -> set[int]:
+    occ: set[int] = set()
+    inv = 1.0 / voxel_m
+    half_step = voxel_m * 0.5
+    for a, b, c in tris:
+        e1 = (b[0] - a[0], b[1] - a[1], b[2] - a[2])
+        e2 = (c[0] - a[0], c[1] - a[1], c[2] - a[2])
+        longest = max(math.hypot(e1[0], e1[1], e1[2]), math.hypot(e2[0], e2[1], e2[2]),
+                      math.hypot(c[0] - b[0], c[1] - b[1], c[2] - b[2]))
+        n = max(1, int(math.ceil(longest / half_step)))
+        for i in range(n + 1):
+            s = i / float(n)
+            for j in range(n + 1 - i):
+                t = j / float(n)
+                px = a[0] + e1[0] * s + e2[0] * t
+                py = a[1] + e1[1] * s + e2[1] * t
+                pz = a[2] + e1[2] * s + e2[2] * t
+                occ.add(_cell_key(math.floor(px * inv), math.floor(py * inv), math.floor(pz * inv)))
+    return occ
+
+
+def _tangent_frame(n: tuple[float, float, float]) -> tuple[tuple[float, float, float], tuple[float, float, float]]:
+    helper = (0.0, 0.0, 1.0) if abs(n[1]) > 0.9 else (0.0, 1.0, 0.0)
+    tx = helper[1] * n[2] - helper[2] * n[1]
+    ty = helper[2] * n[0] - helper[0] * n[2]
+    tz = helper[0] * n[1] - helper[1] * n[0]
+    tl = math.sqrt(tx * tx + ty * ty + tz * tz) or 1.0
+    t = (tx / tl, ty / tl, tz / tl)
+    b = (n[1] * t[2] - n[2] * t[1], n[2] * t[0] - n[0] * t[2], n[0] * t[1] - n[1] * t[0])
+    return t, b
+
+
+def compute_vertex_ao(
+    positions: list[tuple[float, float, float]],
+    normals: list[tuple[float, float, float]],
+    occluder_tris: list[tuple],
+    strength: float = 1.0,
+    rays: int = DEFAULT_RAYS,
+    radius_m: float = DEFAULT_RADIUS_M,
+    voxel_m: float = DEFAULT_VOXEL_M,
+    occupancy: set[int] | None = None,
+) -> list[float]:
+    strength = max(0.0, min(1.0, float(strength)))
+    if not positions:
+        return []
+    if strength <= 0.0:
+        return [1.0] * len(positions)
+    occ = occupancy if occupancy is not None else _voxelize(occluder_tris, voxel_m)
+    dirs = hemisphere_directions(rays)
+    weights = [d[1] for d in dirs]
+    total_w = sum(weights)
+    inv = 1.0 / voxel_m
+    offset = voxel_m * ORIGIN_OFFSET_FACTOR
+    clearance = voxel_m * CLEARANCE_FACTOR
+    steps = max(1, int(math.ceil(radius_m / voxel_m)))
+    cache: dict[tuple, float] = {}
+    out = [1.0] * len(positions)
+    for idx, (p, n) in enumerate(zip(positions, normals)):
+        nl = math.sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2])
+        if nl < 1e-9:
+            continue
+        n = (n[0] / nl, n[1] / nl, n[2] / nl)
+        key = (round(p[0], 3), round(p[1], 3), round(p[2], 3), round(n[0], 3), round(n[1], 3), round(n[2], 3))
+        if key in cache:
+            out[idx] = cache[key]
+            continue
+        t, b = _tangent_frame(n)
+        ox = p[0] + n[0] * offset
+        oy = p[1] + n[1] * offset
+        oz = p[2] + n[2] * offset
+        visible_w = 0.0
+        for d, w in zip(dirs, weights):
+            dx = t[0] * d[0] + n[0] * d[1] + b[0] * d[2]
+            dy = t[1] * d[0] + n[1] * d[1] + b[1] * d[2]
+            dz = t[2] * d[0] + n[2] * d[1] + b[2] * d[2]
+            blocked = False
+            if dy < -1e-6 and oy > -1e-6:
+                if (oy / -dy) <= radius_m:
+                    blocked = True
+            if not blocked:
+                t_start = max(0.0, (clearance - offset) / max(d[1], MIN_ELEVATION_SIN))
+                for s in range(1, steps + 1):
+                    dist = s * voxel_m
+                    if dist < t_start:
+                        continue
+                    if dist > radius_m:
+                        break
+                    cx = ox + dx * dist
+                    cy = oy + dy * dist
+                    cz = oz + dz * dist
+                    if _cell_key(math.floor(cx * inv), math.floor(cy * inv), math.floor(cz * inv)) in occ:
+                        blocked = True
+                        break
+            if not blocked:
+                visible_w += w
+        visibility = visible_w / total_w if total_w > 0 else 1.0
+        ao = 1.0 - strength * (1.0 - visibility)
+        ao = max(0.0, min(1.0, ao))
+        cache[key] = ao
+        out[idx] = ao
+    return out
+
+
+def _read_vec(gltf: dict, binary: bytes, acc_idx: int, comps: int) -> list[tuple]:
+    acc = gltf["accessors"][acc_idx]
+    bv = gltf["bufferViews"][acc["bufferView"]]
+    base = bv.get("byteOffset", 0) + acc.get("byteOffset", 0)
+    stride = bv.get("byteStride", 4 * comps)
+    fmt = "<" + "f" * comps
+    return [struct.unpack_from(fmt, binary, base + i * stride) for i in range(acc["count"])]
+
+
+def _read_indices(gltf: dict, binary: bytes, prim: dict, vertex_count: int) -> list[int]:
+    if "indices" not in prim:
+        return list(range(vertex_count))
+    acc = gltf["accessors"][prim["indices"]]
+    bv = gltf["bufferViews"][acc["bufferView"]]
+    base = bv.get("byteOffset", 0) + acc.get("byteOffset", 0)
+    ct = acc["componentType"]
+    fmt, size = {5121: ("<B", 1), 5123: ("<H", 2), 5125: ("<I", 4)}[ct]
+    return [struct.unpack_from(fmt, binary, base + i * size)[0] for i in range(acc["count"])]
+
+
+def _face_normals_accumulated(positions: list[tuple], indices: list[int]) -> list[tuple[float, float, float]]:
+    acc = [[0.0, 0.0, 0.0] for _ in positions]
+    for i in range(0, len(indices) - 2, 3):
+        ia, ib, ic = indices[i], indices[i + 1], indices[i + 2]
+        a, b, c = positions[ia], positions[ib], positions[ic]
+        ux, uy, uz = b[0] - a[0], b[1] - a[1], b[2] - a[2]
+        vx, vy, vz = c[0] - a[0], c[1] - a[1], c[2] - a[2]
+        nx, ny, nz = uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx
+        for k in (ia, ib, ic):
+            acc[k][0] += nx
+            acc[k][1] += ny
+            acc[k][2] += nz
+    out = []
+    for v in acc:
+        ln = math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2])
+        out.append((v[0] / ln, v[1] / ln, v[2] / ln) if ln > 1e-12 else (0.0, 1.0, 0.0))
+    return out
+
+
+def _transform(points: list[tuple], m: list) -> list[tuple[float, float, float]]:
+    if m == _IDENTITY:
+        return [(float(p[0]), float(p[1]), float(p[2])) for p in points]
+    out = []
+    for x, y, z in points:
+        out.append((m[0][0] * x + m[0][1] * y + m[0][2] * z + m[0][3], m[1][0] * x + m[1][1] * y + m[1][2] * z + m[1][3], m[2][0] * x + m[2][1] * y + m[2][2] * z + m[2][3]))
+    return out
+
+
+def _normal_transform(normals: list[tuple], m: list) -> list[tuple[float, float, float]]:
+    if m == _IDENTITY:
+        return [(float(n[0]), float(n[1]), float(n[2])) for n in normals]
+    out = []
+    for x, y, z in normals:
+        nx, ny, nz = m[0][0] * x + m[0][1] * y + m[0][2] * z, m[1][0] * x + m[1][1] * y + m[1][2] * z, m[2][0] * x + m[2][1] * y + m[2][2] * z
+        ln = math.sqrt(nx * nx + ny * ny + nz * nz) or 1.0
+        out.append((nx / ln, ny / ln, nz / ln))
+    return out
+
+
+def _world_matrices(gltf: dict) -> dict[int, list]:
+    nodes = gltf.get("nodes", [])
+    parent: dict[int, int] = {}
+    for i, n in enumerate(nodes):
+        for c in n.get("children", []):
+            parent[c] = i
+    cache: dict[int, list] = {}
+
+    def world(i: int) -> list:
+        if i in cache:
+            return cache[i]
+        local = vb._node_local_matrix(nodes[i])
+        m = vb._mat_mul(world(parent[i]), local) if i in parent else local
+        cache[i] = m
+        return m
+
+    return {i: world(i) for i in range(len(nodes))}
+
+
+def _wants_ao(name: str) -> bool:
+    if name.startswith(SKIP_PREFIXES):
+        return False
+    if name.startswith(AO_PREFIXES):
+        return True
+    return name.startswith("ZONE__") and name.endswith(AO_ZONE_SUFFIX)
+
+
+def _node_hidden(gltf: dict, idx: int, parents: dict[int, int]) -> bool:
+    i: int | None = idx
+    while i is not None:
+        if (gltf["nodes"][i].get("extras") or {}).get("visible") is False:
+            return True
+        i = parents.get(i)
+    return False
+
+
+def apply_vertex_ao(gltf: dict, binary: bytes, strength: float = 1.0, rays: int = DEFAULT_RAYS,
+                    radius_m: float = DEFAULT_RADIUS_M, voxel_m: float = DEFAULT_VOXEL_M) -> tuple[dict, bytes, dict]:
+    nodes = gltf.get("nodes", [])
+    parents: dict[int, int] = {}
+    for i, n in enumerate(nodes):
+        for c in n.get("children", []):
+            parents[c] = i
+    worlds = _world_matrices(gltf)
+    occluder_tris: list[tuple] = []
+    targets: list[tuple[str, int, dict, list, list, list]] = []
+    stats = {"nodes": [], "degenerate": [], "vertices": 0, "triangles_occluding": 0}
+    for i, n in enumerate(nodes):
+        if "mesh" not in n:
+            continue
+        name = n.get("name", "")
+        hidden = _node_hidden(gltf, i, parents)
+        for prim in gltf["meshes"][n["mesh"]].get("primitives", []):
+            attrs = prim.get("attributes", {})
+            if "POSITION" not in attrs:
+                continue
+            pos = _transform(_read_vec(gltf, binary, attrs["POSITION"], 3), worlds[i])
+            idx = _read_indices(gltf, binary, prim, len(pos))
+            if not hidden:
+                for k in range(0, len(idx) - 2, 3):
+                    occluder_tris.append((pos[idx[k]], pos[idx[k + 1]], pos[idx[k + 2]]))
+            if not _wants_ao(name):
+                continue
+            if "NORMAL" in attrs:
+                nrm = _normal_transform(_read_vec(gltf, binary, attrs["NORMAL"], 3), worlds[i])
+            else:
+                nrm = _face_normals_accumulated(pos, idx)
+            targets.append((name, i, prim, pos, nrm, idx))
+    stats["triangles_occluding"] = len(occluder_tris)
+    occupancy = _voxelize(occluder_tris, voxel_m) if strength > 0.0 else set()
+    out_binary = bytearray(binary)
+    for name, _, prim, pos, nrm, idx in targets:
+        ys = [p[1] for p in pos]
+        height = (max(ys) - min(ys)) if ys else 0.0
+        area = 0.0
+        for k in range(0, len(idx) - 2, 3):
+            a, b, c = pos[idx[k]], pos[idx[k + 1]], pos[idx[k + 2]]
+            ux, uy, uz = b[0] - a[0], b[1] - a[1], b[2] - a[2]
+            vx, vy, vz = c[0] - a[0], c[1] - a[1], c[2] - a[2]
+            area += 0.5 * math.sqrt((uy * vz - uz * vy) ** 2 + (uz * vx - ux * vz) ** 2 + (ux * vy - uy * vx) ** 2)
+        if height <= 1e-6 or area <= 1e-9:
+            if name not in stats["degenerate"]:
+                stats["degenerate"].append(name)
+            continue
+        ao = compute_vertex_ao(pos, nrm, [], strength=strength, rays=rays, radius_m=radius_m, voxel_m=voxel_m, occupancy=occupancy)
+        blob = b"".join(struct.pack("<BBBB", quantize_ao(v), quantize_ao(v), quantize_ao(v), 255) for v in ao)
+        while len(out_binary) % 4:
+            out_binary.append(0)
+        gltf.setdefault("bufferViews", []).append({"buffer": 0, "byteOffset": len(out_binary), "byteLength": len(blob), "target": 34962})
+        out_binary += blob
+        gltf.setdefault("accessors", []).append({"bufferView": len(gltf["bufferViews"]) - 1, "componentType": 5121, "normalized": True,
+                                                 "count": len(ao), "type": "VEC4"})
+        prim["attributes"]["COLOR_0"] = len(gltf["accessors"]) - 1
+        stats["nodes"].append(name)
+        stats["vertices"] += len(ao)
+    gltf["buffers"] = [{"byteLength": len(out_binary)}]
+    return gltf, bytes(out_binary), stats
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("glb")
+    ap.add_argument("--out")
+    ap.add_argument("--strength", type=float, default=1.0)
+    ap.add_argument("--rays", type=int, default=DEFAULT_RAYS)
+    ap.add_argument("--radius", type=float, default=DEFAULT_RADIUS_M)
+    args = ap.parse_args(argv)
+    gltf, binary, _ = vb.read_glb(args.glb)
+    gltf, binary, stats = apply_vertex_ao(gltf, binary, strength=args.strength, rays=args.rays, radius_m=args.radius)
+    vb.write_glb(args.out or args.glb, gltf, binary)
+    print("vertex AO: %d node, %d đỉnh, %d khối suy biến: %s" % (len(stats["nodes"]), stats["vertices"], len(stats["degenerate"]), ", ".join(stats["degenerate"]) or "-"))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
