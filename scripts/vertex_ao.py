@@ -315,6 +315,177 @@ def apply_vertex_ao(gltf: dict, binary: bytes, strength: float = 1.0, rays: int 
     return gltf, bytes(out_binary), stats
 
 
+def repack_buffer_views(gltf: dict, binary: bytes, replacements: dict[int, bytes]) -> bytes:
+    out = bytearray()
+    for i, bv in enumerate(gltf.get("bufferViews", [])):
+        blob = replacements.get(i)
+        if blob is None:
+            off = bv.get("byteOffset", 0)
+            blob = binary[off: off + bv["byteLength"]]
+        while len(out) % 4:
+            out.append(0)
+        bv["byteOffset"] = len(out)
+        bv["byteLength"] = len(blob)
+        bv["buffer"] = 0
+        out += blob
+    gltf["buffers"] = [{"byteLength": len(out)}]
+    return bytes(out)
+
+
+def add_tangents(gltf: dict, binary: bytes) -> tuple[dict, bytes, int]:
+    import material_recipes
+
+    out = bytearray(binary)
+    added = 0
+    mats = gltf.get("materials", [])
+    for mesh in gltf.get("meshes", []):
+        for prim in mesh.get("primitives", []):
+            attrs = prim.get("attributes", {})
+            mat = mats[prim["material"]] if "material" in prim and prim["material"] < len(mats) else {}
+            if "normalTexture" not in mat or "TANGENT" in attrs or not {"POSITION", "NORMAL", "TEXCOORD_0"} <= set(attrs):
+                continue
+            pos = _read_vec(gltf, binary, attrs["POSITION"], 3)
+            nrm = _read_vec(gltf, binary, attrs["NORMAL"], 3)
+            uvs = _read_vec(gltf, binary, attrs["TEXCOORD_0"], 2)
+            idx = _read_indices(gltf, binary, prim, len(pos))
+            tangents = material_recipes.compute_tangents(pos, nrm, uvs, idx)
+            blob = b"".join(struct.pack("<ffff", *t) for t in tangents)
+            while len(out) % 4:
+                out.append(0)
+            gltf["bufferViews"].append({"buffer": 0, "byteOffset": len(out), "byteLength": len(blob), "target": 34962})
+            out += blob
+            gltf["accessors"].append({"bufferView": len(gltf["bufferViews"]) - 1, "componentType": 5126, "count": len(tangents), "type": "VEC4"})
+            attrs["TANGENT"] = len(gltf["accessors"]) - 1
+            added += 1
+    gltf["buffers"] = [{"byteLength": len(out)}]
+    return gltf, bytes(out), added
+
+
+def _ground_image_indices(gltf: dict) -> set[int]:
+    keep: set[int] = set()
+    textures = gltf.get("textures", [])
+    for node in gltf.get("nodes", []):
+        if node.get("name") != "DECOR__ground" or "mesh" not in node:
+            continue
+        for prim in gltf["meshes"][node["mesh"]].get("primitives", []):
+            mat = gltf["materials"][prim["material"]] if "material" in prim else {}
+            ref = (mat.get("pbrMetallicRoughness") or {}).get("baseColorTexture")
+            if ref and ref.get("index") is not None and ref["index"] < len(textures):
+                keep.add(textures[ref["index"]].get("source"))
+    return keep
+
+
+def convert_opaque_png_to_jpeg(gltf: dict, binary: bytes, min_px: int = 128) -> tuple[dict, bytes, int]:
+    import material_recipes
+
+    keep = _ground_image_indices(gltf)
+    replacements: dict[int, bytes] = {}
+    converted = 0
+    for i, img in enumerate(gltf.get("images", [])):
+        if img.get("mimeType") != "image/png" or "bufferView" not in img or i in keep:
+            continue
+        bv = gltf["bufferViews"][img["bufferView"]]
+        blob = binary[bv.get("byteOffset", 0): bv.get("byteOffset", 0) + bv["byteLength"]]
+        decoded = vb.png_decode_rgb(blob)
+        if decoded is None:
+            continue
+        w, h, ch, data = decoded
+        if min(w, h) < min_px:
+            continue
+        if ch == 4 and any(data[k] != 255 for k in range(3, len(data), 4)):
+            continue
+        rgb = bytes(data) if ch == 3 else bytes(data[k] for k in range(len(data)) if k % 4 != 3)
+        jpeg, mime = material_recipes.encode_texture(w, h, rgb, 3)
+        replacements[img["bufferView"]] = jpeg
+        img["mimeType"] = mime
+        converted += 1
+    if replacements:
+        binary = repack_buffer_views(gltf, binary, replacements)
+    return gltf, binary, converted
+
+
+def _shell_material_indices(gltf: dict) -> list[int]:
+    out: list[int] = []
+    for node in gltf.get("nodes", []):
+        name = node.get("name", "")
+        if "mesh" not in node or not (name.startswith("BLDG__") and name.endswith("__SHELL")):
+            continue
+        for prim in gltf["meshes"][node["mesh"]].get("primitives", []):
+            if "material" in prim and prim["material"] not in out:
+                out.append(prim["material"])
+    return out
+
+
+def retexture_shells(gltf: dict, binary: bytes, arch_style: dict, width: int = 1024, height: int = 1024, bays: int = 4, floors: int = 4) -> tuple[dict, bytes, int]:
+    import generate_bundle
+    import material_recipes
+
+    mats = gltf.get("materials", [])
+    targets = [i for i in _shell_material_indices(gltf) if "normalTexture" in mats[i] or "baseColorTexture" in (mats[i].get("pbrMetallicRoughness") or {})]
+    if not targets:
+        return gltf, binary, 0
+    base_png = generate_bundle.make_clean_png(width, height, "facade", arch_style=arch_style, facade_bays=bays, facade_floors=floors)
+    w, h, ch, data = vb.png_decode_rgb(base_png)
+    rgb = bytes(data) if ch == 3 else bytes(data[k] for k in range(len(data)) if k % 4 != 3)
+    w2, h2, rgb2 = material_recipes.downsample_rgb(w, h, rgb, 2)
+    mr, nm, em = material_recipes.derive_pbr_maps(w2, h2, rgb2, None)
+    replacements: dict[int, bytes] = {}
+    textures = gltf.setdefault("textures", [])
+    images = gltf.setdefault("images", [])
+    samplers = gltf.setdefault("samplers", [{"magFilter": 9729, "minFilter": 9987, "wrapS": 10497, "wrapT": 10497}])
+
+    def _slot(blob: bytes, mime: str, existing_ref: dict | None) -> dict:
+        if existing_ref is not None and existing_ref.get("index") is not None:
+            tex = textures[existing_ref["index"]]
+            img = images[tex["source"]]
+            if "bufferView" in img:
+                replacements[img["bufferView"]] = blob
+                img["mimeType"] = mime
+                return existing_ref
+        gltf.setdefault("bufferViews", []).append({"buffer": 0, "byteOffset": 0, "byteLength": 0})
+        images.append({"mimeType": mime, "bufferView": len(gltf["bufferViews"]) - 1})
+        replacements[len(gltf["bufferViews"]) - 1] = blob
+        textures.append({"source": len(images) - 1, "sampler": 0})
+        return {"index": len(textures) - 1}
+
+    shared: dict[str, dict] = {}
+    for mi in targets:
+        mat = mats[mi]
+        pbr = mat.setdefault("pbrMetallicRoughness", {})
+        pbr["baseColorFactor"] = [1.0, 1.0, 1.0, 1.0]
+        pbr["metallicFactor"] = 1.0
+        pbr["roughnessFactor"] = 1.0
+        for key, blob_mime, holder, field in (
+            ("base", material_recipes.encode_texture(w, h, rgb, 3), pbr, "baseColorTexture"),
+            ("mr", material_recipes.encode_texture(w2, h2, mr, 3), pbr, "metallicRoughnessTexture"),
+            ("nm", material_recipes.encode_texture(w2, h2, nm, 3), mat, "normalTexture"),
+            ("em", material_recipes.encode_texture(w2, h2, em, 3), mat, "emissiveTexture"),
+        ):
+            ref = holder.get(field)
+            if key in shared and ref is None:
+                holder[field] = dict(shared[key])
+                continue
+            new_ref = _slot(blob_mime[0], blob_mime[1], ref if isinstance(ref, dict) else None)
+            holder[field] = dict(new_ref) if ref is None else ref
+            shared.setdefault(key, dict(holder[field]))
+        mat["emissiveFactor"] = [1.0, 1.0, 1.0]
+    binary = repack_buffer_views(gltf, binary, replacements)
+    return gltf, binary, len(targets)
+
+
+def make_materials_opaque(gltf: dict) -> int:
+    changed = 0
+    for mat in gltf.get("materials", []):
+        pbr = mat.setdefault("pbrMetallicRoughness", {})
+        base = list(pbr.get("baseColorFactor", [1.0, 1.0, 1.0, 1.0]))
+        if mat.get("alphaMode") == "BLEND" or (len(base) == 4 and base[3] < 0.999):
+            base = base[:3] + [1.0] if len(base) == 4 else base
+            pbr["baseColorFactor"] = base
+            mat.pop("alphaMode", None)
+            changed += 1
+    return changed
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("glb")
@@ -322,11 +493,36 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--strength", type=float, default=1.0)
     ap.add_argument("--rays", type=int, default=DEFAULT_RAYS)
     ap.add_argument("--radius", type=float, default=DEFAULT_RADIUS_M)
+    ap.add_argument("--no-ao", action="store_true", help="bỏ qua bước AO (chỉ chạy các bước hậu xử lý khác)")
+    ap.add_argument("--tangents", action="store_true", help="thêm TANGENT cho primitive có normalTexture")
+    ap.add_argument("--jpeg", action="store_true", help="đổi ảnh PNG không alpha (trừ DECOR__ground) sang JPEG 4:4:4 q92")
+    ap.add_argument("--opaque", action="store_true", help="đưa mọi vật liệu BLEND về OPAQUE (dùng cho context.glb)")
+    ap.add_argument("--facade-style", help="site_plan.json hoặc JSON architecture_style: thay bộ ảnh mặt dựng BLDG__*__SHELL bằng facade 1024² theo bảng màu (REQ-01)")
+    ap.add_argument("--facade-bays", type=int, default=4)
+    ap.add_argument("--facade-floors", type=int, default=4)
     args = ap.parse_args(argv)
     gltf, binary, _ = vb.read_glb(args.glb)
-    gltf, binary, stats = apply_vertex_ao(gltf, binary, strength=args.strength, rays=args.rays, radius_m=args.radius)
+    notes = []
+    if args.opaque:
+        notes.append("%d vật liệu -> OPAQUE" % make_materials_opaque(gltf))
+    if args.facade_style:
+        import json
+        with open(args.facade_style, encoding="utf-8") as fh:
+            style_doc = json.load(fh)
+        style = style_doc.get("architecture_style") if isinstance(style_doc, dict) and "architecture_style" in style_doc else style_doc
+        gltf, binary, n = retexture_shells(gltf, binary, style or {}, bays=args.facade_bays, floors=args.facade_floors)
+        notes.append("%d vật liệu vỏ tháp thay facade theo bảng màu" % n)
+    if args.jpeg:
+        gltf, binary, n = convert_opaque_png_to_jpeg(gltf, binary)
+        notes.append("%d ảnh PNG -> JPEG" % n)
+    if args.tangents:
+        gltf, binary, n = add_tangents(gltf, binary)
+        notes.append("%d primitive thêm TANGENT" % n)
+    if not args.no_ao:
+        gltf, binary, stats = apply_vertex_ao(gltf, binary, strength=args.strength, rays=args.rays, radius_m=args.radius)
+        notes.append("AO %d node, %d đỉnh, suy biến: %s" % (len(stats["nodes"]), stats["vertices"], ", ".join(stats["degenerate"]) or "-"))
     vb.write_glb(args.out or args.glb, gltf, binary)
-    print("vertex AO: %d node, %d đỉnh, %d khối suy biến: %s" % (len(stats["nodes"]), stats["vertices"], len(stats["degenerate"]), ", ".join(stats["degenerate"]) or "-"))
+    print("; ".join(notes))
     return 0
 
 

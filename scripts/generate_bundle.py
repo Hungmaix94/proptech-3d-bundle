@@ -96,7 +96,7 @@ def _rgb(style: dict | None, key: str, default: tuple[int, int, int]) -> tuple[i
     return default
 
 
-def make_clean_png(width: int, height: int, pattern: str = "ground", arch_style: dict | None = None) -> bytes:
+def make_clean_png(width: int, height: int, pattern: str = "ground", arch_style: dict | None = None, facade_bays: int = 8, facade_floors: int = 8) -> bytes:
     """Sinh PNG 8-bit RGB sắc nét, sạch viền (< 2% điểm trắng ở viền 8px) bằng stdlib."""
     raw = bytearray()
     if pattern == "arch_atlas":
@@ -221,8 +221,8 @@ def make_clean_png(width: int, height: int, pattern: str = "ground", arch_style:
         f_win_a = _rgb(st, "window_rgb", (66, 110, 148))
         f_win_b = (min(255, f_win_a[0] + 16), min(255, f_win_a[1] + 18), min(255, f_win_a[2] + 18))
         f_slab = (max(0, f_trim[0] - 66), max(0, f_trim[1] - 64), max(0, f_trim[2] - 60))
-        bay_w = max(16, width // 8)
-        fl_h = max(16, height // 8)
+        bay_w = max(16, width // max(1, facade_bays))
+        fl_h = max(16, height // max(1, facade_floors))
         for y in range(height):
             raw.append(0)
             edge_y = y < 8 or y >= height - 8
@@ -414,6 +414,7 @@ def _road_segment_to_box(x0: float, z0: float, x1: float, z1: float, width_m: fl
 
 
 DEFAULT_AO_STRENGTH = 0.8
+DERIVED_MAP_DOWNSAMPLE = 2
 ATLAS_REGION_RECIPES: list[tuple] = []
 
 
@@ -442,11 +443,12 @@ def _rgba_png(png_blob: bytes) -> bytes:
 def _pbr_texture_set(gb: "RichGlbBuilder", base_png: bytes, regions: list[tuple] | None) -> tuple[int, int, int, int]:
     w, h, ch, data = vb.png_decode_rgb(base_png)
     rgb = bytes(data) if ch == 3 else bytes(data[i] for i in range(len(data)) if i % 4 != 3)
-    mr, nm, em = material_recipes.derive_pbr_maps(w, h, rgb, regions)
+    w2, h2, rgb2 = material_recipes.downsample_rgb(w, h, rgb, DERIVED_MAP_DOWNSAMPLE if min(w, h) >= 256 else 1)
+    mr, nm, em = material_recipes.derive_pbr_maps(w2, h2, rgb2, regions)
     t_base = gb.image(*material_recipes.encode_texture(w, h, rgb, 3))
-    t_mr = gb.image(*material_recipes.encode_texture(w, h, mr, 3))
-    t_nm = gb.image(*material_recipes.encode_texture(w, h, nm, 3))
-    t_em = gb.image(*material_recipes.encode_texture(w, h, em, 3))
+    t_mr = gb.image(*material_recipes.encode_texture(w2, h2, mr, 3))
+    t_nm = gb.image(*material_recipes.encode_texture(w2, h2, nm, 3))
+    t_em = gb.image(*material_recipes.encode_texture(w2, h2, em, 3))
     return t_base, t_mr, t_nm, t_em
 
 
@@ -1795,19 +1797,25 @@ def _build_project_from_behavior(behavior: dict, out_dir: str, cfg: dict | None 
         t_ground = gb.image(g_bytes, "image/png" if g_bytes[:8] == b"\x89PNG\r\n\x1a\n" else "image/jpeg")
     else:
         t_ground = gb.image(_rgba_png(make_clean_png(min(256, tex_px), min(256, tex_px), "ground")), "image/png")
-    t_facade, t_facade_mr, t_facade_nm, t_facade_em = _pbr_texture_set(gb, make_clean_png(fac_w, fac_h, "facade", arch_style=arch_style), None)
-    t_atlas, t_atlas_mr, t_atlas_nm, t_atlas_em = _pbr_texture_set(gb, make_clean_png(tex_px, tex_px, "arch_atlas", arch_style=arch_style), ATLAS_REGION_RECIPES)
+    needs_facade = bool(behavior.get("buildings"))
+    needs_atlas = bool(behavior.get("zones")) or bool(isinstance(cfg, dict) and cfg.get("decor_houses_m"))
+    t_facade = t_facade_mr = t_facade_nm = t_facade_em = None
+    t_atlas = t_atlas_mr = t_atlas_nm = t_atlas_em = None
+    if needs_facade:
+        t_facade, t_facade_mr, t_facade_nm, t_facade_em = _pbr_texture_set(gb, make_clean_png(fac_w, fac_h, "facade", arch_style=arch_style), None)
+    if needs_atlas:
+        t_atlas, t_atlas_mr, t_atlas_nm, t_atlas_em = _pbr_texture_set(gb, make_clean_png(tex_px, tex_px, "arch_atlas", arch_style=arch_style), ATLAS_REGION_RECIPES)
     t_layout = gb.image(*_opaque_image_blob(make_clean_png(128, 128, "layout")))
     t_leaf = gb.image(material_recipes.encode_png(96, 96, material_recipes.leaf_card_rgba(96), 4), "image/png")
 
     m_ground = gb.material([1.0, 1.0, 1.0, 1.0], roughness=0.94, texture=t_ground)
     m_sidewalk = gb.material([0.78, 0.76, 0.72, 1.0], roughness=0.88)
     m_road = gb.material([0.27, 0.29, 0.32, 1.0], roughness=0.9)
-    m_shell = gb.material([0.98, 0.98, 1.0, 1.0], roughness=1.0, texture=t_facade, mr_texture=t_facade_mr, normal_texture=t_facade_nm, emissive_texture=t_facade_em)
-    m_floor_ext = gb.material([0.92, 0.90, 0.86, 1.0], roughness=0.58, texture=t_facade)
+    m_shell = gb.material([0.98, 0.98, 1.0, 1.0], roughness=1.0, texture=t_facade, mr_texture=t_facade_mr, normal_texture=t_facade_nm, emissive_texture=t_facade_em) if needs_facade else None
+    m_floor_ext = gb.material([0.92, 0.90, 0.86, 1.0], roughness=0.58, texture=t_facade) if needs_facade else None
     m_floor_slab = gb.material([1.0, 1.0, 1.0, 1.0], roughness=0.75, texture=t_layout)
     m_unit = gb.material([0.20, 0.60, 0.95, 0.58], roughness=0.35, double_sided=True)
-    m_house_atlas = gb.material([1.0, 1.0, 1.0, 1.0], roughness=1.0, texture=t_atlas, mr_texture=t_atlas_mr, normal_texture=t_atlas_nm, emissive_texture=t_atlas_em)
+    m_house_atlas = gb.material([1.0, 1.0, 1.0, 1.0], roughness=1.0, texture=t_atlas, mr_texture=t_atlas_mr, normal_texture=t_atlas_nm, emissive_texture=t_atlas_em) if needs_atlas else None
     m_am_struct = gb.material([0.95, 0.94, 0.91, 1.0], roughness=0.56)
     m_am_water = gb.material([0.36, 0.72, 0.90, 0.78], roughness=0.14)
     m_am_accent = gb.material([0.30, 0.64, 0.42, 1.0], roughness=0.78)

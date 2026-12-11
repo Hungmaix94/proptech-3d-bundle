@@ -1093,9 +1093,12 @@ def _check_photoreal_materials(bundle_dir: str, behavior: dict, rep: LintReport)
                 wants_ao = name.startswith(("BLDG__", "DECOR__")) or (name.startswith("ZONE__") and name.endswith("__MASS"))
                 for prim in gltf["meshes"][node["mesh"]].get("primitives", []):
                     mat = mats[prim["material"]] if "material" in prim and prim["material"] < len(mats) else {}
-                    if is_shell and "metallicRoughnessTexture" not in (mat.get("pbrMetallicRoughness") or {}):
+                    pbr = mat.get("pbrMetallicRoughness") or {}
+                    if is_shell and "baseColorTexture" in pbr and "metallicRoughnessTexture" not in pbr:
                         no_mr.append(name)
-                    if wants_ao and "COLOR_0" not in prim.get("attributes", {}):
+                    pos_acc = gltf.get("accessors", [])[prim["attributes"]["POSITION"]] if "POSITION" in prim.get("attributes", {}) else {}
+                    flat = bool(pos_acc.get("min")) and bool(pos_acc.get("max")) and abs(float(pos_acc["max"][1]) - float(pos_acc["min"][1])) <= 1e-6
+                    if wants_ao and not flat and "COLOR_0" not in prim.get("attributes", {}):
                         no_ao.append(name)
                     if name.startswith("DECOR__tree") and mat.get("alphaMode") == "BLEND":
                         tree_blend.append(name)
