@@ -24,6 +24,8 @@ MIN_ELEVATION_SIN = 0.30
 ORIGIN_OFFSET_FACTOR = 0.5
 CLEARANCE_FACTOR = 1.05
 AO_CONTRAST_POWER = 1.5
+RETEXTURE_BASE_JPEG_QUALITY = 90
+TANGENT_SKIP_PREFIXES = ("FLOOR__", "UNIT__")
 _CELL_SPAN = 1 << 21
 _CELL_HALF = 1 << 20
 _IDENTITY = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]]
@@ -338,7 +340,10 @@ def add_tangents(gltf: dict, binary: bytes) -> tuple[dict, bytes, int]:
     out = bytearray(binary)
     added = 0
     mats = gltf.get("materials", [])
-    for mesh in gltf.get("meshes", []):
+    skip_meshes = {n["mesh"] for n in gltf.get("nodes", []) if "mesh" in n and str(n.get("name", "")).startswith(TANGENT_SKIP_PREFIXES)}
+    for mesh_index, mesh in enumerate(gltf.get("meshes", [])):
+        if mesh_index in skip_meshes:
+            continue
         for prim in mesh.get("primitives", []):
             attrs = prim.get("attributes", {})
             mat = mats[prim["material"]] if "material" in prim and prim["material"] < len(mats) else {}
@@ -428,7 +433,9 @@ def retexture_shells(gltf: dict, binary: bytes, arch_style: dict, width: int = 1
     w, h, ch, data = vb.png_decode_rgb(base_png)
     rgb = bytes(data) if ch == 3 else bytes(data[k] for k in range(len(data)) if k % 4 != 3)
     w2, h2, rgb2 = material_recipes.downsample_rgb(w, h, rgb, 2)
-    mr, nm, em = material_recipes.derive_pbr_maps(w2, h2, rgb2, None)
+    mr_full, nm, em_full = material_recipes.derive_pbr_maps(w2, h2, rgb2, None)
+    w4, h4, mr = material_recipes.downsample_rgb(w2, h2, mr_full, 2)
+    _, _, em = material_recipes.downsample_rgb(w2, h2, em_full, 2)
     replacements: dict[int, bytes] = {}
     textures = gltf.setdefault("textures", [])
     images = gltf.setdefault("images", [])
@@ -456,10 +463,10 @@ def retexture_shells(gltf: dict, binary: bytes, arch_style: dict, width: int = 1
         pbr["metallicFactor"] = 1.0
         pbr["roughnessFactor"] = 1.0
         for key, blob_mime, holder, field in (
-            ("base", material_recipes.encode_texture(w, h, rgb, 3), pbr, "baseColorTexture"),
-            ("mr", material_recipes.encode_texture(w2, h2, mr, 3), pbr, "metallicRoughnessTexture"),
+            ("base", material_recipes.encode_texture(w, h, rgb, 3, RETEXTURE_BASE_JPEG_QUALITY), pbr, "baseColorTexture"),
+            ("mr", material_recipes.encode_texture(w4, h4, mr, 3), pbr, "metallicRoughnessTexture"),
             ("nm", material_recipes.encode_texture(w2, h2, nm, 3), mat, "normalTexture"),
-            ("em", material_recipes.encode_texture(w2, h2, em, 3), mat, "emissiveTexture"),
+            ("em", material_recipes.encode_texture(w4, h4, em, 3), mat, "emissiveTexture"),
         ):
             ref = holder.get(field)
             if key in shared and ref is None:
