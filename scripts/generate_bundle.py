@@ -1170,6 +1170,247 @@ def _build_detailed_house_mesh(
     return chunks
 
 
+HIGHRISE_FACADE_DEFAULTS = {
+    "ribbon_every_floors": 4,
+    "balcony_glass": True,
+    "piers": 4,
+    "crown_floors": 1,
+    "mast_m": 0.0,
+    "ledge_out_m": 0.42,
+    "ribbon_out_m": 0.60,
+    "penthouse_inset_m": 2.5,
+}
+
+ROOFTOP_DEFAULTS = {"garden": True, "pergola": True, "solar": False, "trees": 4, "water": False}
+
+
+def _poly_centroid_xz(poly: list[tuple[float, float]]) -> tuple[float, float]:
+    return sum(p[0] for p in poly) / float(len(poly)), sum(p[1] for p in poly) / float(len(poly))
+
+
+def _poly_main_axis(poly: list[tuple[float, float]]) -> tuple[float, float, float]:
+    cx, cz = _poly_centroid_xz(poly)
+    far = max(poly, key=lambda p: (p[0] - cx) ** 2 + (p[1] - cz) ** 2)
+    dist = math.hypot(far[0] - cx, far[1] - cz)
+    if dist < 1e-6:
+        return 1.0, 0.0, 0.0
+    return (far[0] - cx) / dist, (far[1] - cz) / dist, dist
+
+
+def _poly_edge_boxes(poly: list[tuple[float, float]], y0: float, y1: float, thickness_m: float, inset_m: float = 0.0) -> list[tuple]:
+    boxes: list[tuple] = []
+    n = len(poly)
+    for i in range(n):
+        ax, az = poly[i]
+        bx, bz = poly[(i + 1) % n]
+        ex, ez = bx - ax, bz - az
+        length = math.hypot(ex, ez)
+        if length < 1e-6:
+            continue
+        tx, tz = ex / length, ez / length
+        nx, nz = tz, -tx
+        mx, mz = (ax + bx) / 2.0 - nx * inset_m, (az + bz) / 2.0 - nz * inset_m
+        boxes.append((mx, (y0 + y1) / 2.0, mz, length + thickness_m, y1 - y0, thickness_m, math.degrees(math.atan2(tz, tx))))
+    return boxes
+
+
+def _poly_perimeter_points(poly: list[tuple[float, float]], count: int) -> list[tuple[float, float, float, float, float]]:
+    n = len(poly)
+    edges = []
+    total = 0.0
+    for i in range(n):
+        ax, az = poly[i]
+        bx, bz = poly[(i + 1) % n]
+        length = math.hypot(bx - ax, bz - az)
+        edges.append((ax, az, bx, bz, length))
+        total += length
+    out: list[tuple[float, float, float, float, float]] = []
+    if total < 1e-6 or count <= 0:
+        return out
+    step = total / float(count)
+    target = step * 0.5
+    walked = 0.0
+    for ax, az, bx, bz, length in edges:
+        while target <= walked + length and len(out) < count:
+            t = (target - walked) / length if length > 1e-9 else 0.0
+            tx, tz = (bx - ax) / max(1e-9, length), (bz - az) / max(1e-9, length)
+            out.append((ax + (bx - ax) * t, az + (bz - az) * t, math.degrees(math.atan2(tz, tx)), tz, -tx))
+            target += step
+        walked += length
+    return out
+
+
+def _highrise_facade_cfg(cfg: dict | None, cb: dict) -> dict | None:
+    base = (cfg or {}).get("highrise_facade") if isinstance(cfg, dict) else None
+    local = cb.get("facade") if isinstance(cb, dict) else None
+    if not isinstance(base, dict) and not isinstance(local, dict):
+        return None
+    merged = dict(HIGHRISE_FACADE_DEFAULTS)
+    if isinstance(base, dict):
+        merged.update(base)
+    if isinstance(local, dict):
+        merged.update(local)
+    return merged
+
+
+def _rooftop_cfg(hf: dict | None, cb: dict) -> dict | None:
+    local = cb.get("rooftop") if isinstance(cb, dict) else None
+    base = hf.get("rooftop") if isinstance(hf, dict) else None
+    if local is None and base is None:
+        return None
+    if local is False or base is False and local is None:
+        return None
+    merged = dict(ROOFTOP_DEFAULTS)
+    if isinstance(base, dict):
+        merged.update(base)
+    if isinstance(local, dict):
+        merged.update(local)
+    return merged
+
+
+def _build_highrise_facade_chunks(
+    gb: RichGlbBuilder,
+    bldg_poly: list[tuple[float, float]],
+    floors: list[dict],
+    top: float,
+    pod_h: float,
+    hf: dict,
+) -> tuple[list, list, list, float, list[tuple[float, float]]]:
+    ribbon_chunks: list = []
+    ledge_chunks: list = []
+    glass_chunks: list = []
+    ledge_poly = _offset_polygon_outward(bldg_poly, float(hf["ledge_out_m"]))
+    ribbon_poly = _offset_polygon_outward(bldg_poly, float(hf["ribbon_out_m"]))
+    every = max(1, int(hf.get("ribbon_every_floors") or 4))
+    floor_hs = sorted(float(f["height_m"]) for f in floors) or [3.3]
+    floor_h = floor_hs[len(floor_hs) // 2]
+    ordered = sorted(floors, key=lambda f: float(f["base_m"]))
+    for idx, f in enumerate(ordered):
+        base = float(f["base_m"])
+        if base < pod_h + 0.5 or base > top - 0.6:
+            continue
+        if idx % every == 0:
+            ribbon_chunks.append(gb.polygon_prism_to_mesh_data(ribbon_poly, base - 0.42, base + 0.22))
+        else:
+            ledge_chunks.append(gb.polygon_prism_to_mesh_data(ledge_poly, base - 0.30, base + 0.22))
+        if hf.get("balcony_glass"):
+            glass_chunks.append(gb.polygon_prism_to_mesh_data(ledge_poly, base + 0.22, base + 1.10))
+    ribbon_chunks.append(gb.polygon_prism_to_mesh_data(ribbon_poly, top - 0.40, top + 0.24))
+    pier_count = int(hf.get("piers") or 0)
+    if pier_count > 0:
+        pier_boxes: list[tuple] = []
+        strip_boxes: list[tuple] = []
+        pier_h = top - pod_h + 0.4
+        for px, pz, yaw, nx, nz in _poly_perimeter_points(bldg_poly, pier_count):
+            pier_boxes.append((px + nx * 0.25, (pod_h + top) / 2.0, pz + nz * 0.25, 0.70, pier_h, 0.42, yaw))
+            strip_boxes.append((px + nx * 0.48, (pod_h + top) / 2.0, pz + nz * 0.48, 0.12, pier_h, 0.08, yaw))
+        ledge_chunks.append(gb.boxes_to_mesh_data(pier_boxes))
+        ribbon_chunks.append(gb.boxes_to_mesh_data(strip_boxes))
+    ledge_chunks.append(gb.boxes_to_mesh_data(_poly_edge_boxes(bldg_poly, top, top + 1.2, 0.22, inset_m=0.08)))
+    y_top = top
+    pent_poly = _offset_polygon_outward(bldg_poly, -float(hf["penthouse_inset_m"]))
+    crown_floors = max(0, int(hf.get("crown_floors") or 0))
+    if crown_floors > 0 and len(pent_poly) >= 3:
+        eave_poly = _offset_polygon_outward(bldg_poly, -float(hf["penthouse_inset_m"]) + 0.75)
+        for sk in range(crown_floors):
+            ys = top + 0.05 + sk * floor_h
+            ledge_chunks.append(gb.polygon_prism_to_mesh_data(pent_poly, ys, ys + 0.80))
+            glass_chunks.append(gb.polygon_prism_to_mesh_data(pent_poly, ys + 0.80, ys + floor_h - 0.55))
+            ribbon_chunks.append(gb.polygon_prism_to_mesh_data(pent_poly, ys + floor_h - 0.55, ys + floor_h))
+        y_top = top + 0.05 + crown_floors * floor_h
+        ribbon_chunks.append(gb.polygon_prism_to_mesh_data(eave_poly, y_top, y_top + 0.36))
+        y_top += 0.36
+    mast_m = float(hf.get("mast_m") or 0.0)
+    if mast_m > 0.0:
+        dx, dz, dist = _poly_main_axis(bldg_poly)
+        cx, cz = _poly_centroid_xz(bldg_poly)
+        ribbon_chunks.append(gb.cylinder_to_mesh_data(cx - dx * dist * 0.25, y_top, y_top + mast_m, cz - dz * dist * 0.25, 0.16, 0.08, segs=6))
+    return ribbon_chunks, ledge_chunks, glass_chunks, y_top, pent_poly
+
+
+def _build_rooftop_parts(
+    gb: RichGlbBuilder,
+    bldg_poly: list[tuple[float, float]],
+    top: float,
+    pent_top: float,
+    pent_poly: list[tuple[float, float]],
+    rooftop: dict,
+) -> dict[str, list]:
+    parts: dict[str, list] = {"lawn": [], "wood": [], "solar": [], "water": [], "trunk": [], "canopy": []}
+    cx, cz = _poly_centroid_xz(bldg_poly)
+    dx, dz, dist = _poly_main_axis(bldg_poly)
+    yaw = math.degrees(math.atan2(dz, dx))
+    px, pz = -dz, dx
+    if rooftop.get("garden"):
+        lawn_poly = _offset_polygon_outward(bldg_poly, -1.0)
+        if len(lawn_poly) >= 3:
+            parts["lawn"].append(gb.polygon_prism_to_mesh_data(lawn_poly, top + 0.06, top + 0.22))
+        deck_x, deck_z = cx + dx * dist * 0.36, cz + dz * dist * 0.36
+        parts["wood"].append(gb.boxes_to_mesh_data([(deck_x, top + 0.15, deck_z, 4.4, 0.18, 4.8, yaw)]))
+    if rooftop.get("pergola"):
+        gx, gz = cx + dx * dist * 0.62, cz + dz * dist * 0.62
+        y_b, y_t = top + 0.20, top + 2.90
+        boxes: list[tuple] = []
+        for a in (-2.2, 0.0, 2.2):
+            for b in (-2.1, 2.1):
+                boxes.append((gx + dx * a + px * b, (y_b + y_t) / 2.0, gz + dz * a + pz * b, 0.24, y_t - y_b, 0.24, yaw))
+        for b in (-2.1, 2.1):
+            boxes.append((gx + px * b, y_t + 0.11, gz + pz * b, 5.4, 0.22, 0.20, yaw))
+        for k in range(7):
+            a = -2.4 + 4.8 * k / 6.0
+            boxes.append((gx + dx * a, y_t + 0.31, gz + dz * a, 0.12, 0.18, 5.2, yaw))
+        parts["wood"].append(gb.boxes_to_mesh_data(boxes))
+    if rooftop.get("solar") and len(pent_poly) >= 3:
+        sx, sz = _poly_centroid_xz(pent_poly)
+        panels: list[tuple] = []
+        for ai in range(3):
+            a = (-2.1 + ai * 2.1)
+            for bi in range(4):
+                b = (-3.0 + bi * 2.0)
+                panels.append((sx + dx * a + px * b, pent_top + 0.57, sz + dz * a + pz * b, 1.55, 0.30, 1.70, yaw))
+        parts["solar"].append(gb.boxes_to_mesh_data(panels))
+    if rooftop.get("water"):
+        wx, wz = cx + dx * dist * 0.80, cz + dz * dist * 0.80
+        parts["water"].append(gb.boxes_to_mesh_data([(wx, top + 0.20, wz, 2.2, 0.12, 3.6, yaw)]))
+    n_trees = max(0, int(rooftop.get("trees") or 0))
+    if n_trees > 0:
+        base_ang = math.atan2(dz, dx)
+        for k in range(n_trees):
+            ang = base_ang + math.pi * 0.5 + (k + 0.5) * (2.0 * math.pi - math.pi) / n_trees
+            tx, tz = cx + math.cos(ang) * dist * 0.48, cz + math.sin(ang) * dist * 0.48
+            parts["trunk"].append(gb.cylinder_to_mesh_data(tx, top + 0.16, top + 1.9, tz, 0.20, 0.16, segs=6, cap_top=False))
+            parts["canopy"].append(gb.sphere_to_mesh_data(tx, top + 2.7, tz, 1.35, 1.25, 1.35, segs=8, rings=5))
+    return parts
+
+
+def _build_podium_block_parts(gb: RichGlbBuilder, blocks: list[dict]) -> tuple[list, list, list]:
+    glass_boxes: list[tuple] = []
+    stone_boxes: list[tuple] = []
+    bronze_boxes: list[tuple] = []
+    for blk in blocks:
+        if not isinstance(blk, dict) or not blk.get("center_m") or not blk.get("size_m"):
+            continue
+        bx, bz = float(blk["center_m"][0]), float(blk["center_m"][1])
+        bw, bd, bh = [float(v) for v in blk["size_m"][:3]]
+        yaw = float(blk.get("yaw_deg", 0.0))
+        pod_h = float(blk.get("podium_h_m") or min(15.5, bh * 0.25))
+        floor_h = float(blk.get("floor_h_m") or 3.3)
+        glass_boxes.append((bx, bh / 2.0, bz, bw, bh, bd, yaw))
+        stone_boxes.append((bx, pod_h / 2.0, bz, bw * 1.06 + 1.2, pod_h, bd * 1.06 + 1.2, yaw))
+        stone_boxes.append((bx, bh + 0.10, bz, bw * 0.90, 0.20, bd * 0.90, yaw))
+        bronze_boxes.append((bx, bh - 0.30, bz, bw + 0.50, 0.60, bd + 0.50, yaw))
+        bronze_boxes.append((bx, pod_h + 0.25, bz, bw * 1.06 + 1.6, 0.50, bd * 1.06 + 1.6, yaw))
+        y = pod_h + floor_h * 4.0
+        while y < bh - 1.0:
+            stone_boxes.append((bx, y, bz, bw + 0.36, 0.22, bd + 0.36, yaw))
+            y += floor_h * 4.0
+    return (
+        [gb.boxes_to_mesh_data(glass_boxes)] if glass_boxes else [],
+        [gb.boxes_to_mesh_data(stone_boxes)] if stone_boxes else [],
+        [gb.boxes_to_mesh_data(bronze_boxes)] if bronze_boxes else [],
+    )
+
+
 def _amenity_dims(a: dict, defaults: tuple[float, float, float]) -> tuple[float, float, float]:
     dims = [float(v) for v in (a.get("size_m") or [])][:3]
     while len(dims) < 3:
@@ -1952,7 +2193,7 @@ def _build_project_from_behavior(behavior: dict, out_dir: str, cfg: dict | None 
     else:
         t_ground = gb.image(_rgba_png(make_clean_png(min(256, tex_px), min(256, tex_px), "ground")), "image/png")
     needs_facade = bool(behavior.get("buildings"))
-    needs_atlas = bool(behavior.get("zones")) or bool(isinstance(cfg, dict) and cfg.get("decor_houses_m"))
+    needs_atlas = bool(behavior.get("zones")) or bool(isinstance(cfg, dict) and (cfg.get("decor_houses_m") or cfg.get("decor_buildings_m")))
     t_facade = t_facade_mr = t_facade_nm = t_facade_em = None
     t_atlas = t_atlas_mr = t_atlas_nm = t_atlas_em = None
     if needs_facade:
@@ -2014,10 +2255,16 @@ def _build_project_from_behavior(behavior: dict, out_dir: str, cfg: dict | None 
                     road_boxes.append(_road_segment_to_box(p0[0], p0[1], p1[0], p1[1], rw, y=0.028, h=0.036))
         if isinstance(cfg, dict) and isinstance(cfg.get("road_boxes_m"), list) and cfg.get("road_boxes_m"):
             road_boxes.extend(tuple(float(v) for v in rb) for rb in cfg["road_boxes_m"])
-        if not road_boxes:
+        if not road_boxes and not (isinstance(cfg, dict) and cfg.get("ground_plan_image")):
+            cross_cx, cross_cz, cross_w, cross_d = 0.0, 0.0, gw * 0.85, gd * 0.85
+            if isinstance(ground_uv_corners, list) and len(ground_uv_corners) == 4:
+                g_xs = [float(p[0]) for p in ground_uv_corners]
+                g_zs = [float(p[1]) for p in ground_uv_corners]
+                cross_cx, cross_cz = (min(g_xs) + max(g_xs)) / 2.0, (min(g_zs) + max(g_zs)) / 2.0
+                cross_w, cross_d = (max(g_xs) - min(g_xs)) * 0.85, (max(g_zs) - min(g_zs)) * 0.85
             road_boxes = [
-                (0.0, 0.028, 0.0, gw * 0.85, 0.036, 8.0),
-                (0.0, 0.028, 0.0, 8.0, 0.036, gd * 0.85),
+                (cross_cx, 0.028, cross_cz, cross_w, 0.036, 8.0),
+                (cross_cx, 0.028, cross_cz, 8.0, 0.036, cross_d),
             ]
     sidewalk_boxes: list[tuple] = []
     for rb in road_boxes:
@@ -2109,6 +2356,23 @@ def _build_project_from_behavior(behavior: dict, out_dir: str, cfg: dict | None 
                         ))
     if decor_chunks:
         gb.node_raw_multi_prim("DECOR__site_mass", [(gb.merge_mesh_data(decor_chunks), m_house_atlas)])
+
+    podium_blocks = (cfg or {}).get("podium_blocks_m") if isinstance(cfg, dict) and isinstance(cfg.get("podium_blocks_m"), list) else []
+    if podium_blocks:
+        pod_glass, pod_stone, pod_bronze = _build_podium_block_parts(gb, podium_blocks)
+        pod_parts = []
+        if pod_stone:
+            pod_parts.append((gb.merge_mesh_data(pod_stone), gb.material([0.92, 0.88, 0.81, 1.0], roughness=0.72)))
+        if pod_bronze:
+            pod_parts.append((gb.merge_mesh_data(pod_bronze), gb.material([0.49, 0.35, 0.23, 1.0], metallic=0.52, roughness=0.40)))
+        if pod_glass:
+            pod_parts.append((gb.merge_mesh_data(pod_glass), gb.material([0.70, 0.80, 0.88, 0.50], metallic=0.25, roughness=0.10, double_sided=True)))
+        if pod_parts:
+            gb.node_raw_multi_prim(
+                "DECOR__podium_base",
+                pod_parts,
+                extras={"layer": "podium", "labels": [str(b.get("label") or b.get("key") or "") for b in podium_blocks if isinstance(b, dict)]},
+            )
 
     amenity_src = (cfg or {}).get("amenities") or (behavior.get("amenities") or {}).get("items") or []
     land_water = (cfg or {}).get("landscape_water_m") if isinstance(cfg, dict) and isinstance(cfg.get("landscape_water_m"), list) else []
@@ -2229,13 +2493,57 @@ def _build_project_from_behavior(behavior: dict, out_dir: str, cfg: dict | None 
                 gb.polygon_prism_to_mesh_data(rim_poly, 0.0, 0.34, uv_scale=(1.0, 1.0)),
                 gb.polygon_prism_to_mesh_data(rim_poly, max(0.0, top - 0.38), top + 0.12, uv_scale=(1.0, 1.0)),
             ]
-            if len(crown_poly) >= 3 and top >= 12.0:
-                shell_chunks.append(gb.polygon_prism_to_mesh_data(crown_poly, top, top + 2.6, uv_scale=(1.5, 0.5)))
-            for f in floors[::max(1, min(3, len(floors)))]:
-                belt_y = float(f["base_m"]) + float(f["height_m"]) - 0.14
-                if 0.6 < belt_y < top - 0.6:
-                    shell_chunks.append(gb.polygon_prism_to_mesh_data(_offset_polygon_outward(bldg_poly, 0.16), belt_y, belt_y + 0.18))
-            gb.node_raw_multi_prim(bl["node"] + "__SHELL", [(gb.merge_mesh_data(shell_chunks), m_shell)], parent=grp)
+            hf = _highrise_facade_cfg(cfg, cb)
+            if hf is None:
+                if len(crown_poly) >= 3 and top >= 12.0:
+                    shell_chunks.append(gb.polygon_prism_to_mesh_data(crown_poly, top, top + 2.6, uv_scale=(1.5, 0.5)))
+                for f in floors[::max(1, min(3, len(floors)))]:
+                    belt_y = float(f["base_m"]) + float(f["height_m"]) - 0.14
+                    if 0.6 < belt_y < top - 0.6:
+                        shell_chunks.append(gb.polygon_prism_to_mesh_data(_offset_polygon_outward(bldg_poly, 0.16), belt_y, belt_y + 0.18))
+                gb.node_raw_multi_prim(bl["node"] + "__SHELL", [(gb.merge_mesh_data(shell_chunks), m_shell)], parent=grp)
+            else:
+                perimeter_m = sum(math.hypot(bldg_poly[(i + 1) % len(bldg_poly)][0] - p[0], bldg_poly[(i + 1) % len(bldg_poly)][1] - p[1]) for i, p in enumerate(bldg_poly))
+                floor_hs = sorted(float(f["height_m"]) for f in floors) or [3.3]
+                tile_floor_h = floor_hs[len(floor_hs) // 2]
+                shell_chunks[1] = gb.polygon_prism_to_mesh_data(
+                    bldg_poly, 0.0, top,
+                    uv_scale=(max(1.0, perimeter_m / (8.0 * float(hf.get("bay_w_m") or 4.2))), max(1.0, top / (8.0 * tile_floor_h))),
+                )
+                ribbon_chunks, ledge_chunks, glass_chunks, pent_top, pent_poly = _build_highrise_facade_chunks(gb, bldg_poly, floors, top, pod_h, hf)
+                ribbon_rgb = _rgb(hf, "ribbon_rgb", (200, 134, 75))
+                ledge_rgb = _rgb(hf, "ledge_rgb", (239, 232, 218))
+                shell_parts = [(gb.merge_mesh_data(shell_chunks), m_shell)]
+                if ribbon_chunks:
+                    shell_parts.append((gb.merge_mesh_data(ribbon_chunks), gb.material([c / 255.0 for c in ribbon_rgb] + [1.0], metallic=0.52, roughness=0.38)))
+                if ledge_chunks:
+                    shell_parts.append((gb.merge_mesh_data(ledge_chunks), gb.material([c / 255.0 for c in ledge_rgb] + [1.0], roughness=0.74)))
+                if glass_chunks:
+                    shell_parts.append((gb.merge_mesh_data(glass_chunks), gb.material([0.49, 0.66, 0.75, 0.42], metallic=0.22, roughness=0.08, double_sided=True)))
+                gb.node_raw_multi_prim(bl["node"] + "__SHELL", shell_parts, parent=grp)
+                rooftop = _rooftop_cfg(hf, cb)
+                if rooftop:
+                    roof_parts = _build_rooftop_parts(gb, bldg_poly, top, pent_top, pent_poly, rooftop)
+                    roof_mats = {
+                        "lawn": ([0.30, 0.55, 0.25, 1.0], 0.0, 0.90),
+                        "wood": ([0.42, 0.27, 0.16, 1.0], 0.0, 0.80),
+                        "solar": ([0.13, 0.20, 0.36, 1.0], 0.72, 0.14),
+                        "water": ([0.36, 0.72, 0.90, 1.0], 0.0, 0.12),
+                        "trunk": ([0.40, 0.28, 0.18, 1.0], 0.0, 0.90),
+                        "canopy": ([0.27, 0.52, 0.28, 1.0], 0.0, 0.85),
+                    }
+                    node_parts = []
+                    for part_key, chunks in roof_parts.items():
+                        if chunks:
+                            rgba_c, met, rough = roof_mats[part_key]
+                            node_parts.append((gb.merge_mesh_data(chunks), gb.material(rgba_c, metallic=met, roughness=rough)))
+                    if node_parts:
+                        gb.node_raw_multi_prim(
+                            "DECOR__rooftop_" + bl["key"],
+                            node_parts,
+                            parent=grp,
+                            extras={"layer": "tower_rooftop", "building": bl["key"]},
+                        )
             fp_xs = [p[0] for p in bldg_poly]
             fp_zs = [p[1] for p in bldg_poly]
             poly_top_uv = (min(fp_xs), min(fp_zs), max(1e-6, max(fp_xs) - min(fp_xs)), max(1e-6, max(fp_zs) - min(fp_zs)))
@@ -2873,6 +3181,9 @@ def _apply_buildings_layout(cfg: dict, site_plan: dict) -> None:
                 b["center_m"] = [round((max(xs) + min(xs)) / 2.0, 3), round((max(zs) + min(zs)) / 2.0, 3)]
         if isinstance(spec.get("focus_camera"), dict):
             b["focus_camera"] = spec["focus_camera"]
+        for detail_key in ("rooftop", "facade"):
+            if spec.get(detail_key) is not None:
+                b[detail_key] = spec[detail_key]
         floor_alias: dict[str, str] = {}
         if isinstance(spec.get("floors"), list) and spec["floors"]:
             floors = []
@@ -2916,6 +3227,10 @@ def _apply_site_plan_common(cfg: dict, site_plan: dict, intake_dir: str, ameniti
         cfg["ground_uv_corners_m"] = site_plan["ground_uv_corners_m"]
     if isinstance(site_plan.get("decor_houses_m"), list):
         cfg["decor_houses_m"] = site_plan["decor_houses_m"]
+    if isinstance(site_plan.get("highrise_facade"), dict):
+        cfg["highrise_facade"] = site_plan["highrise_facade"]
+    if isinstance(site_plan.get("podium_blocks_m"), list):
+        cfg["podium_blocks_m"] = site_plan["podium_blocks_m"]
     if isinstance(site_plan.get("parcel_polygon_m"), list) and len(site_plan["parcel_polygon_m"]) >= 3:
         cfg["parcel_polygon_m"] = site_plan["parcel_polygon_m"]
     if isinstance(site_plan.get("camera_center_m"), list) and len(site_plan["camera_center_m"]) == 2:
