@@ -18,7 +18,7 @@ Mỗi phát hiện có `code` ổn định để Gate/CI so khớp (xem referenc
   EC-3  UNIT_NODE_MISSING / UNIT_NODE_ORPHAN
   EC-4  UNIT_CODE_DUPLICATE / UNIT_NODE_REF_DUPLICATE / NODE_NAME_DUPLICATE
   EC-5  FORBIDDEN_LIVE_KEY
-  EC-6  GLB_EXTENSION_REQUIRED / GLB_EXTENSION_USED / GLB_MATERIAL_EXTENSION / GLB_IMAGE_MIME / GLB_IMAGE_EXTERNAL / GLB_BUFFER_EXTERNAL
+  EC-6  GLB_EXTENSION_REQUIRED / GLB_EXTENSION_USED / GLB_MATERIAL_EXTENSION / GLB_IMAGE_MIME / GLB_IMAGE_EXTERNAL / GLB_BUFFER_EXTERNAL / GLB_NORMAL_WITHOUT_TANGENT
   EC-7  SCHEMA_VERSION_FORMAT / SCHEMA_VERSION_UNSUPPORTED   (thiếu context.glb khi assets.context = null → ĐẠT)
   OQ-02 NODE_NAME_CHARSET · OQ-05 UNIT_NODE_VISIBLE / UNIT_NODE_TRIANGLES / UNIT_NODE_NO_MESH · OQ-06 FORBIDDEN_SLICE_KEY
   OQ-10 FORBIDDEN_ROUTE_KEY · OQ-12 ASSET_PATH_ABSOLUTE / ASSET_FILE_MISSING / ASSET_SHA256_MISMATCH / ASSET_BYTES_MISMATCH
@@ -581,6 +581,12 @@ def analyze_glb(gltf: dict, binary: bytes, size_bytes: int) -> dict:
 
     mesh_tris = [sum(prim_triangles(p) for p in m.get("primitives", [])) for m in meshes]
     mesh_prims = [len(m.get("primitives", [])) for m in meshes]
+    materials = gltf.get("materials", [])
+    mesh_normal_without_tangent = [
+        any("normalTexture" in materials[p["material"]] and "TANGENT" not in p.get("attributes", {})
+            for p in m.get("primitives", []) if isinstance(p.get("material"), int) and p["material"] < len(materials))
+        for m in meshes]
+    normal_without_tangent: list[str] = []
 
     parent: dict[int, int] = {}
     for i, n in enumerate(nodes):
@@ -635,6 +641,8 @@ def analyze_glb(gltf: dict, binary: bytes, size_bytes: int) -> dict:
         vis = (i in reachable) and not hidden_eff(i)
         if "mesh" in n and vis:
             draw_calls += mesh_prims[n["mesh"]]
+        if "mesh" in n and mesh_normal_without_tangent[n["mesh"]]:
+            normal_without_tangent.append(name or meshes[n["mesh"]].get("name") or "#%d" % i)
         if hidden_self(i) and not hidden_supported(i):
             hidden_unsupported.append(name or "#%d" % i)
         if name:
@@ -665,6 +673,7 @@ def analyze_glb(gltf: dict, binary: bytes, size_bytes: int) -> dict:
         "bytes": size_bytes, "triangles": total_tris, "draw_calls": draw_calls,
         "node_count": len(nodes), "nodes": node_info, "duplicate_names": [k for k, v in name_counts.items() if v > 1],
         "unnamed_mesh_nodes": unnamed_mesh_nodes, "hidden_unsupported": hidden_unsupported,
+        "normal_without_tangent": normal_without_tangent,
         "images": images, "image_bytes_total": image_bytes_total,
         "extensions_used": gltf.get("extensionsUsed", []), "extensions_required": gltf.get("extensionsRequired", []),
         "materials_with_ext": [m.get("name", "#%d" % i) for i, m in enumerate(gltf.get("materials", [])) if m.get("extensions")],
@@ -1123,6 +1132,11 @@ def validate_bundle(behavior_path: str, schema_path: str = DEFAULT_SCHEMA) -> Re
                 rep.error("BUDGET_IMAGE_DIM", "%s.glb: images[%d] %dx%d > %d²" % (layer, j, img["width"], img["height"], BUDGET["image_max_px"]), "$.assets.%s" % layer)
         if an["image_bytes_total"] > BUDGET["image_total_bytes"]:
             rep.error("BUDGET_IMAGE_BYTES", "%s.glb: tổng ảnh %.2f MB > 1.5 MB" % (layer, an["image_bytes_total"] / 1048576), "$.assets.%s" % layer)
+        if an["normal_without_tangent"]:
+            bad = an["normal_without_tangent"]
+            rep.error("GLB_NORMAL_WITHOUT_TANGENT",
+                      "%s.glb: %d node có vật liệu normalTexture nhưng primitive thiếu TANGENT (three.js sẽ tự tính tangent mỗi khung hoặc bóp méo normal map): %s"
+                      % (layer, len(bad), ", ".join(bad[:10]) + (" …" if len(bad) > 10 else "")), "$.assets.%s" % layer)
         for name in an["duplicate_names"]:
             rep.error("NODE_NAME_DUPLICATE", "%s.glb: tên node %r xuất hiện nhiều lần" % (layer, name), "$.assets.%s" % layer)
         for name in an["nodes"]:
@@ -1589,6 +1603,15 @@ def build_fixtures(src_highrise: str, src_lowrise: str, out_dir: str) -> list[di
     _mutate_json(d, lambda b: b["buildings"][0]["floors"][0].__setitem__("base_m", 1.0))
 
     # P3: GLB có chunk BIN đứng trước chunk JSON (sai đặc tả GLB 2.0)
+    d = case("p4_normal_without_tangent", ["GLB_NORMAL_WITHOUT_TANGENT"])
+
+    def strip_tangents_where_material_has_normal_map(gltf, binary):
+        for mesh in gltf["meshes"]:
+            for prim in mesh["primitives"]:
+                if "normalTexture" in gltf["materials"][prim["material"]]:
+                    prim["attributes"].pop("TANGENT", None)
+    _mutate_glb(d, "project", strip_tangents_where_material_has_normal_map)
+
     d = case("p3_glb_chunk_order", ["GLB_CHUNK_ORDER"])
     p = os.path.join(d, "project.glb")
     gltf, binary, _ = read_glb(p)

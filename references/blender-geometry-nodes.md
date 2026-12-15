@@ -12,7 +12,7 @@ blender -b --python scripts/blender_build_bundle.py -- --bundle <bundle_dir> --r
 python3 scripts/validate_bundle.py --strict --json <bundle_dir>
 ```
 
-Running the script with the system interpreter (no `bpy`) re-launches itself through `PROPTECH_BLENDER_BIN` (default `/opt/homebrew/bin/blender`) with a 30 minute timeout. `blender --version` can take > 2 minutes on first launch (shader cache); run it in the background or with a timeout.
+Running the script with the system interpreter (no `bpy`) re-launches itself through the first Blender found, in this order: `PROPTECH_BLENDER_BIN` (absolute override, must exist), `blender` on PATH (symlinks are resolved to the real binary, because a macOS Blender launched through a symlink cannot find its bundled Python), then `/Applications/Blender.app/Contents/MacOS/Blender`, `/opt/homebrew/bin/blender`, `/usr/local/bin/blender`; exit code 2 with a hint when none exists. Timeout is 30 minutes. After export, `blender_postprocess.py` restores node names/extras and the original texture bytes from `project.pre-blender.glb`, strips every `KHR_*` extension, keeps `TANGENT` only where a material has `normalTexture`, batches primitives (`batch_draws.py`), re-bakes vertex AO and records `blender_version` + `batch_draws` in `build-report.json`. `blender --version` can take > 2 minutes on first launch (shader cache); run it in the background or with a timeout.
 
 ## What the Geometry Nodes group does
 
