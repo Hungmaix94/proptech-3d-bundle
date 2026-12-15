@@ -80,3 +80,18 @@ class TestBuildingsLayout(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestBuildingsLayoutLintIo(unittest.TestCase):
+    def test_lint_output_expects_layout_floor_count_not_unit_floor_count(self):
+        import lint_io
+
+        with tempfile.TemporaryDirectory() as tmp:
+            intake = _write_intake(tmp)
+            out = os.path.join(tmp, "out")
+            res = generate_bundle.generate_from_config(intake, out, lint_input=False)
+            self.assertTrue(res["ok"], res.get("validation_report"))
+            rep = lint_io.lint_output(out, input_path=intake, strict=True)
+            codes = [e["code"] for e in rep.errors]
+            self.assertNotIn("IO_FLOOR_COUNT_MISMATCH", codes)
+            self.assertEqual(rep.errors, [], codes)

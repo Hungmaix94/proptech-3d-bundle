@@ -346,8 +346,25 @@ def _derive_intake_cfg(d: str) -> tuple[dict, list[str], list[str]]:
                             for bk, bu in sorted(by_b.items())]
     if by_z:
         cfg["zones"] = [{"key": zk, "units": zu} for zk, zu in sorted(by_z.items())]
+    _apply_layout_floors_axes(cfg, _read_json(os.path.join(d, "site_plan.json"), None))
     raw_codes = [str(u["unit_code"]).strip().upper() for u in units if not _blank(u.get("unit_code"))]
     return cfg, issues, raw_codes
+
+
+def _apply_layout_floors_axes(cfg: dict, site_plan) -> None:
+    layout = site_plan.get("buildings_layout") if isinstance(site_plan, dict) else None
+    if not isinstance(layout, dict):
+        return
+    for b in _dicts(cfg.get("buildings")):
+        spec = layout.get(str(b.get("key")))
+        if not isinstance(spec, dict):
+            continue
+        floors = [f for f in _dicts(spec.get("floors")) if not _blank(f.get("key"))]
+        if floors:
+            b["floors"] = [{"key": str(f["key"]), "base_m": f.get("base_m"), "height_m": f.get("height_m")} for f in floors]
+        axes = [a for a in _dicts(spec.get("axes")) if not _blank(a.get("key"))]
+        if axes:
+            b["axes"] = [{"key": str(a["key"])} for a in axes]
 
 
 def load_input(path: str) -> dict:
