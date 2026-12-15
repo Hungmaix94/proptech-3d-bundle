@@ -18,6 +18,7 @@ import blender_build_bundle
 import blender_postprocess
 import generate_bundle
 import validate_bundle as vb
+import vertex_ao
 
 TREE_SPECIES = ("shade-broadleaf", "coastal-palm", "mountain-conifer", "flamboyant")
 RELIEF_SUFFIXES = ("__SHELL", "__MASS")
@@ -102,6 +103,17 @@ def _shell_mean_red(path: str) -> float:
     return sum(r for r, _, _ in rows) / float(len(rows))
 
 
+def _fresh_shell_ao_mean_red(path: str) -> float:
+    gltf, binary, _ = vb.read_glb(path)
+    for node in gltf["nodes"]:
+        if "mesh" in node and str(node.get("name", "")).endswith(RELIEF_SUFFIXES):
+            for prim in gltf["meshes"][node["mesh"]]["primitives"]:
+                prim["attributes"].pop("COLOR_0", None)
+    baked, baked_bin, _ = vertex_ao.apply_vertex_ao(gltf, binary, strength=0.8)
+    rows = _color0_rows(baked, baked_bin, _first_shell_prim(baked))
+    return sum(r for r, _, _ in rows) / float(len(rows))
+
+
 def _sha256(path: str) -> str:
     with open(path, "rb") as fh:
         return hashlib.sha256(fh.read()).hexdigest()
@@ -176,13 +188,14 @@ class TestGateReturnSaR1(unittest.TestCase):
     def test_p2_1_postprocess_without_blender_is_idempotent_and_does_not_stack_ao(self):
         bundle = self._example_copy("example-highrise")
         project = os.path.join(bundle, "project.glb")
-        mean_before = _shell_mean_red(project)
+        mean_single_bake = _fresh_shell_ao_mean_red(project)
         blender_postprocess.postprocess_bundle(bundle, source_glb=None, ao_strength=0.8, blender_version=None)
         first = _sha256(project)
         mean_once = _shell_mean_red(project)
         blender_postprocess.postprocess_bundle(bundle, source_glb=None, ao_strength=0.8, blender_version=None)
         self.assertEqual(first, _sha256(project))
-        self.assertLessEqual(abs(mean_once - mean_before), 4.0, (mean_before, mean_once))
+        self.assertLessEqual(abs(mean_once - mean_single_bake), 1.0, (mean_single_bake, mean_once))
+        self.assertLessEqual(abs(_shell_mean_red(project) - mean_single_bake), 1.0)
 
     def test_p2_3_build_report_warns_when_blender_version_is_not_5_3(self):
         bundle = self._example_copy("example-highrise-old")

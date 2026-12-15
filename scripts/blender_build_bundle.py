@@ -17,8 +17,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
+import blender_postprocess
+
 RELIEF_GROUP_NAME = "ProptechFacadeRelief"
-RELIEF_TARGET_SUFFIXES = ("__SHELL", "__MASS")
+RELIEF_TARGET_SUFFIXES = blender_postprocess.RELIEF_TARGET_SUFFIXES
 DEFAULT_RELIEF_M = 0.12
 BLENDER_CANDIDATES = ("/Applications/Blender.app/Contents/MacOS/Blender", "/opt/homebrew/bin/blender", "/usr/local/bin/blender")
 PRE_BLENDER_GLB = "project.pre-blender.glb"
@@ -55,7 +57,7 @@ def relief_targets(gltf_nodes: list[dict]) -> list[str]:
     out = []
     for n in gltf_nodes:
         name = n.get("name", "")
-        if "mesh" in n and (name.startswith("BLDG__") or name.startswith("ZONE__")) and name.endswith(RELIEF_TARGET_SUFFIXES):
+        if "mesh" in n and blender_postprocess.is_relief_target(name):
             out.append(name)
     return out
 
@@ -77,10 +79,10 @@ def plan(bundle_dir: str, relief_m: float, ao_strength: float, capture: str | No
             "import project.glb (bpy.ops.import_scene.gltf, keep node names and extras)",
             "build Geometry Nodes group %s: offset = Normal * relief_m * (1 - |Normal.y|) on %d targets" % (RELIEF_GROUP_NAME, len(targets)),
             "export GLB (no Draco, no KHR_*; export_apply=True, tangents on)",
-            "blender_postprocess.restore_from_source: tên node + extras + ảnh gốc, bỏ extension, TANGENT chỉ khi normalTexture",
+            "blender_postprocess.restore_from_source: tên node + extras + ảnh gốc + mesh gốc (giữ COLOR_0 AO x tint loài cây) cho mọi node ngoài đích relief, bỏ extension, TANGENT chỉ khi normalTexture",
             "batch_draws.batch_node_primitives: gộp primitive opaque + atlas ô màu trơn",
-            "vertex_ao.apply_vertex_ao(strength=%.2f) -> COLOR_0" % ao_strength,
-            "validate_bundle.py --strict (0 errors, 0 warnings) + build-report.json {blender_version, batch_draws}",
+            "vertex_ao.apply_vertex_ao(strength=%.2f) -> COLOR_0 chỉ nướng lại trên đích relief (__SHELL/__MASS)" % ao_strength,
+            "validate_bundle.py --strict (0 errors, 0 warnings) + build-report.json {blender_version, warnings (khác 5.3.x), batch_draws, restore}",
         ] + (["render captures from %s" % capture] if capture else []),
     }
 
@@ -126,7 +128,7 @@ def apply_relief(bpy, relief_m: float) -> list[str]:
     for obj in bpy.data.objects:
         if obj.type != "MESH":
             continue
-        if not ((obj.name.startswith("BLDG__") or obj.name.startswith("ZONE__")) and obj.name.endswith(RELIEF_TARGET_SUFFIXES)):
+        if not blender_postprocess.is_relief_target(obj.name):
             continue
         mod = obj.modifiers.new(name=RELIEF_GROUP_NAME, type="NODES")
         mod.node_group = ng
@@ -191,8 +193,6 @@ def render_captures(bpy, bundle_dir: str, capture_path: str) -> list[str]:
 def run_in_blender(args: argparse.Namespace) -> int:
     import bpy
 
-    import blender_postprocess
-
     bundle = os.path.abspath(args.bundle)
     proj = os.path.join(bundle, "project.glb")
     pre = os.path.join(bundle, PRE_BLENDER_GLB)
@@ -213,6 +213,8 @@ def run_in_blender(args: argparse.Namespace) -> int:
              validation["measurements"].get("total", {}).get("draw_calls_visible")))
     for f in validation["errors"] + validation["warnings"]:
         print("  %s %s" % (f["code"], f.get("message", "")[:160]))
+    for w in res["warnings"]:
+        print("  CẢNH BÁO %s" % w)
     if args.capture:
         for fp in render_captures(bpy, bundle, args.capture):
             print("  chụp:", fp)

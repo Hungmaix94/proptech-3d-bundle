@@ -273,7 +273,8 @@ def _read_existing_tint(gltf: dict, binary: bytes, prim: dict, count: int) -> li
 
 
 def apply_vertex_ao(gltf: dict, binary: bytes, strength: float = 1.0, rays: int = DEFAULT_RAYS,
-                    radius_m: float = DEFAULT_RADIUS_M, voxel_m: float = DEFAULT_VOXEL_M) -> tuple[dict, bytes, dict]:
+                    radius_m: float = DEFAULT_RADIUS_M, voxel_m: float = DEFAULT_VOXEL_M,
+                    target_names: set[str] | None = None) -> tuple[dict, bytes, dict]:
     nodes = gltf.get("nodes", [])
     parents: dict[int, int] = {}
     for i, n in enumerate(nodes):
@@ -298,6 +299,8 @@ def apply_vertex_ao(gltf: dict, binary: bytes, strength: float = 1.0, rays: int 
                 for k in range(0, len(idx) - 2, 3):
                     occluder_tris.append((pos[idx[k]], pos[idx[k + 1]], pos[idx[k + 2]]))
             if not _wants_ao(name):
+                continue
+            if target_names is not None and name not in target_names:
                 continue
             if "NORMAL" in attrs:
                 nrm = _normal_transform(_read_vec(gltf, binary, attrs["NORMAL"], 3), worlds[i])

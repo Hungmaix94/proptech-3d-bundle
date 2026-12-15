@@ -22,8 +22,17 @@ BLENDER_SUFFIX_RE = re.compile(r"\.\d{3}$")
 TEXTURE_SLOTS = ("baseColorTexture", "metallicRoughnessTexture")
 MATERIAL_TEXTURE_SLOTS = ("normalTexture", "occlusionTexture", "emissiveTexture")
 COLOR0_FORBIDDEN_PREFIXES = ("FLOOR__", "UNIT__")
+RELIEF_TARGET_PREFIXES = ("BLDG__", "ZONE__")
+RELIEF_TARGET_SUFFIXES = ("__SHELL", "__MASS")
+BLENDER_SUPPORTED_VERSION_PREFIX = "5.3."
 FLOAT = 5126
 ARRAY_BUFFER = 34962
+COMPONENT_BYTES = {5120: 1, 5121: 1, 5122: 2, 5123: 2, 5125: 4, 5126: 4}
+TYPE_COMPONENTS = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT2": 4, "MAT3": 9, "MAT4": 16}
+
+
+def is_relief_target(name: str) -> bool:
+    return name.startswith(RELIEF_TARGET_PREFIXES) and name.endswith(RELIEF_TARGET_SUFFIXES)
 
 
 def _strip_suffix(name: str) -> str:
@@ -126,6 +135,183 @@ def _restore_images_and_materials(gltf: dict, binary: bytearray, src_gltf: dict,
     return restored
 
 
+def _copy_accessor(gltf: dict, binary: bytearray, src_gltf: dict, src_binary: bytes, acc_idx: int) -> int:
+    acc = src_gltf["accessors"][acc_idx]
+    new_acc = {k: v for k, v in acc.items() if k not in ("bufferView", "byteOffset")}
+    if "bufferView" in acc:
+        bv = src_gltf["bufferViews"][acc["bufferView"]]
+        elem = TYPE_COMPONENTS[acc["type"]] * COMPONENT_BYTES[acc["componentType"]]
+        stride = bv.get("byteStride", elem)
+        base = bv.get("byteOffset", 0) + acc.get("byteOffset", 0)
+        if stride == elem:
+            blob = bytes(src_binary[base: base + elem * acc["count"]])
+        else:
+            blob = b"".join(src_binary[base + stride * i: base + stride * i + elem] for i in range(acc["count"]))
+        while len(binary) % 4:
+            binary.append(0)
+        view = {"buffer": 0, "byteOffset": len(binary), "byteLength": len(blob)}
+        if "target" in bv:
+            view["target"] = bv["target"]
+        binary.extend(blob)
+        gltf.setdefault("bufferViews", []).append(view)
+        new_acc["bufferView"] = len(gltf["bufferViews"]) - 1
+    gltf.setdefault("accessors", []).append(new_acc)
+    return len(gltf["accessors"]) - 1
+
+
+def _material_index_like_source(gltf: dict, src_gltf: dict, src_index: int, by_name: dict[str, int]) -> int:
+    src_mat = src_gltf["materials"][src_index]
+    name = src_mat.get("name")
+    if name in by_name:
+        return by_name[name]
+    gltf.setdefault("materials", []).append(copy.deepcopy(src_mat))
+    idx = len(gltf["materials"]) - 1
+    if name:
+        by_name[name] = idx
+    return idx
+
+
+def _restore_meshes_from_source(gltf: dict, binary: bytearray, src_gltf: dict, src_binary: bytes) -> list[str]:
+    src_nodes = src_gltf.get("nodes", [])
+    src_by_name = {n["name"]: n for n in src_nodes if n.get("name") and "mesh" in n}
+    mat_by_name = {m["name"]: i for i, m in enumerate(gltf.get("materials", [])) if m.get("name")}
+    restored: list[str] = []
+    for node in gltf.get("nodes", []):
+        name = str(node.get("name", ""))
+        if "mesh" not in node or is_relief_target(name) or name not in src_by_name:
+            continue
+        src_mesh = src_gltf["meshes"][src_by_name[name]["mesh"]]
+        prims = []
+        for sp in src_mesh.get("primitives", []):
+            prim = {"attributes": {k: _copy_accessor(gltf, binary, src_gltf, src_binary, v) for k, v in sp.get("attributes", {}).items()}}
+            if "indices" in sp:
+                prim["indices"] = _copy_accessor(gltf, binary, src_gltf, src_binary, sp["indices"])
+            if "mode" in sp:
+                prim["mode"] = sp["mode"]
+            if "material" in sp:
+                prim["material"] = _material_index_like_source(gltf, src_gltf, sp["material"], mat_by_name)
+            prims.append(prim)
+        mesh = {"primitives": prims}
+        if "name" in src_mesh:
+            mesh["name"] = src_mesh["name"]
+        gltf.setdefault("meshes", []).append(mesh)
+        node["mesh"] = len(gltf["meshes"]) - 1
+        restored.append(name)
+    _prune_unused_meshes(gltf)
+    return restored
+
+
+def _prune_unused_meshes(gltf: dict) -> None:
+    used = sorted({n["mesh"] for n in gltf.get("nodes", []) if "mesh" in n})
+    remap = {old: new for new, old in enumerate(used)}
+    gltf["meshes"] = [gltf["meshes"][old] for old in used]
+    for node in gltf.get("nodes", []):
+        if "mesh" in node:
+            node["mesh"] = remap[node["mesh"]]
+
+
+def _drop_color0(gltf: dict, names: set[str]) -> None:
+    for node in gltf.get("nodes", []):
+        name = str(node.get("name", ""))
+        if "mesh" not in node or name not in names or not vertex_ao._wants_ao(name):
+            continue
+        for prim in gltf["meshes"][node["mesh"]].get("primitives", []):
+            prim.get("attributes", {}).pop("COLOR_0", None)
+
+
+def _blender_version_warnings(blender_version: str | None) -> list[str]:
+    if not blender_version or str(blender_version).startswith(BLENDER_SUPPORTED_VERSION_PREFIX):
+        return []
+    return ["blender_version %s khác %sx (D-7): phù điêu/xuất GLB có thể lệch so với bản chuẩn Blender 5.3.1" % (blender_version, BLENDER_SUPPORTED_VERSION_PREFIX)]
+
+
+ATTRIBUTE_ORDER = ("POSITION", "NORMAL", "TANGENT", "TEXCOORD_0", "TEXCOORD_1", "COLOR_0")
+ACCESSOR_KEY_ORDER = ("bufferView", "byteOffset", "componentType", "normalized", "count", "type", "min", "max")
+BUFFER_VIEW_KEY_ORDER = ("byteStride", "target", "name")
+
+
+def _ordered(src: dict, first_keys: tuple[str, ...]) -> dict:
+    out = {k: src[k] for k in first_keys if k in src}
+    for k in sorted(src):
+        if k not in out:
+            out[k] = src[k]
+    return out
+
+
+def canonical_layout(gltf: dict, binary: bytes) -> tuple[dict, bytes]:
+    gltf = copy.deepcopy(gltf)
+    out = bytearray()
+    view_map: dict[int, int] = {}
+    new_views: list[dict] = []
+    acc_map: dict[int, int] = {}
+    new_acc: list[dict] = []
+
+    def take_view(idx: int) -> int:
+        if idx in view_map:
+            return view_map[idx]
+        bv = gltf["bufferViews"][idx]
+        off = bv.get("byteOffset", 0)
+        blob = binary[off: off + bv["byteLength"]]
+        while len(out) % 4:
+            out.append(0)
+        nv = {"buffer": 0, "byteOffset": len(out), "byteLength": len(blob)}
+        nv.update(_ordered({k: v for k, v in bv.items() if k not in nv}, BUFFER_VIEW_KEY_ORDER))
+        out.extend(blob)
+        view_map[idx] = len(new_views)
+        new_views.append(nv)
+        return view_map[idx]
+
+    def take_acc(idx: int) -> int:
+        if idx in acc_map:
+            return acc_map[idx]
+        acc = _ordered(gltf["accessors"][idx], ACCESSOR_KEY_ORDER)
+        if "bufferView" in acc:
+            acc["bufferView"] = take_view(acc["bufferView"])
+        acc_map[idx] = len(new_acc)
+        new_acc.append(acc)
+        return acc_map[idx]
+
+    mesh_map: dict[int, int] = {}
+    new_meshes: list[dict] = []
+    for node in gltf.get("nodes", []):
+        if "mesh" not in node:
+            continue
+        mi = node["mesh"]
+        if mi not in mesh_map:
+            mesh = gltf["meshes"][mi]
+            prims = []
+            for prim in mesh.get("primitives", []):
+                attrs = prim.get("attributes", {})
+                ordered_attrs = {k: take_acc(attrs[k]) for k in ATTRIBUTE_ORDER if k in attrs}
+                for k in sorted(attrs):
+                    if k not in ordered_attrs:
+                        ordered_attrs[k] = take_acc(attrs[k])
+                new_prim = {"attributes": ordered_attrs}
+                if "indices" in prim:
+                    new_prim["indices"] = take_acc(prim["indices"])
+                for k in ("mode", "material"):
+                    if k in prim:
+                        new_prim[k] = prim[k]
+                for k in sorted(prim):
+                    if k not in new_prim:
+                        new_prim[k] = prim[k]
+                prims.append(new_prim)
+            new_mesh = {"primitives": prims}
+            if "name" in mesh:
+                new_mesh["name"] = mesh["name"]
+            mesh_map[mi] = len(new_meshes)
+            new_meshes.append(new_mesh)
+        node["mesh"] = mesh_map[mi]
+    for img in gltf.get("images", []):
+        if "bufferView" in img:
+            img["bufferView"] = take_view(img["bufferView"])
+    gltf["meshes"] = new_meshes
+    gltf["accessors"] = new_acc
+    gltf["bufferViews"] = new_views
+    gltf["buffers"] = [{"byteLength": len(out)}]
+    return gltf, bytes(out)
+
+
 def _strip_extensions(gltf: dict) -> None:
     gltf.pop("extensionsUsed", None)
     gltf.pop("extensionsRequired", None)
@@ -190,11 +376,12 @@ def restore_from_source(gltf: dict, binary: bytes, src_gltf: dict, src_binary: b
     work = bytearray(binary)
     nodes_renamed = _restore_node_names_and_extras(gltf, src_gltf)
     images_restored = _restore_images_and_materials(gltf, work, src_gltf, src_binary)
+    restored_nodes = _restore_meshes_from_source(gltf, work, src_gltf, src_binary)
     _strip_extensions(gltf)
     geometry_stats = _reconcile_tangents_and_color0(gltf, work)
     gltf["asset"] = {"version": "2.0", "generator": src_gltf.get("asset", {}).get("generator", "proptech-3d-bundle/blender_postprocess.py")}
     compact = batch_draws._compact(gltf, bytes(work), {})
-    stats = {"nodes_renamed": nodes_renamed, "images_restored": images_restored}
+    stats = {"nodes_renamed": nodes_renamed, "images_restored": images_restored, "meshes_restored": len(restored_nodes), "restored_nodes": restored_nodes}
     stats.update(geometry_stats)
     return gltf, compact, stats
 
@@ -230,14 +417,20 @@ def postprocess_bundle(bundle_dir: str, source_glb: str | None, ao_strength: flo
     else:
         src_gltf, src_binary = copy.deepcopy(gltf), binary
     gltf, binary, restore_stats = restore_from_source(gltf, binary, src_gltf, src_binary)
+    restored_nodes = set(restore_stats.pop("restored_nodes"))
     gltf, binary, batch_stats = batch_draws.batch_node_primitives(gltf, binary, _reserved_decor_names(bundle_dir))
-    gltf, binary, ao_stats = vertex_ao.apply_vertex_ao(gltf, binary, strength=float(ao_strength))
+    ao_targets = {str(n.get("name", "")) for n in gltf.get("nodes", []) if "mesh" in n and str(n.get("name", "")) not in restored_nodes}
+    _drop_color0(gltf, ao_targets)
+    gltf, binary, ao_stats = vertex_ao.apply_vertex_ao(gltf, binary, strength=float(ao_strength), target_names=ao_targets)
+    warnings = _blender_version_warnings(blender_version)
+    gltf, binary = canonical_layout(gltf, binary)
     vb.write_glb(project_path, gltf, binary)
     vb._refresh_assets(bundle_dir)
     rep = vb.validate_bundle(os.path.join(bundle_dir, "behavior.json"))
     validation = {"ok": not rep.errors and not rep.warnings, "errors": rep.errors, "warnings": rep.warnings, "measurements": rep.measurements}
     report = _update_build_report(bundle_dir, {
         "blender_version": blender_version,
+        "warnings": warnings,
         "batch_draws": batch_stats,
         "restore": restore_stats,
         "vertex_ao": {k: v for k, v in ao_stats.items() if k != "tinted_nodes"},
@@ -248,7 +441,7 @@ def postprocess_bundle(bundle_dir: str, source_glb: str | None, ao_strength: flo
     with open(validation_path + ".tmp", "w", encoding="utf-8") as fh:
         json.dump(validation, fh, ensure_ascii=False, indent=2)
     os.replace(validation_path + ".tmp", validation_path)
-    return {"validation": validation, "batch_draws": batch_stats, "restore": restore_stats, "vertex_ao": ao_stats, "build_report": report}
+    return {"validation": validation, "warnings": warnings, "batch_draws": batch_stats, "restore": restore_stats, "vertex_ao": ao_stats, "build_report": report}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -262,8 +455,8 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     res = postprocess_bundle(args.bundle, args.source_glb, args.ao_strength, args.blender_version)
     print(json.dumps({"validation": {"errors": len(res["validation"]["errors"]), "warnings": len(res["validation"]["warnings"]),
-                      "measurements": res["validation"]["measurements"].get("total")}, "batch_draws": res["batch_draws"], "restore": res["restore"]},
-                     ensure_ascii=False))
+                      "measurements": res["validation"]["measurements"].get("total")}, "warnings": res["warnings"],
+                      "batch_draws": res["batch_draws"], "restore": res["restore"]}, ensure_ascii=False))
     return 0 if not res["validation"]["errors"] else 1
 
 
