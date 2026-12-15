@@ -29,11 +29,11 @@ python3 scripts/lint_io.py output <out_dir> --input <intake_dir> --strict
 
 Mỗi phát hiện của `lint_io.py` có `agent_fix_hint` (`INPUT_NON_PROD_SOURCE`, `OUTPUT_PARCEL_CROSSES_TRUNK_ROAD`, `OUTPUT_LOWRISE_UNIT_CAMERA_MISSING`); thiếu dữ liệu có `ask_user_prompt`: hỏi người dùng, không tự bịa. `--fix` sửa metadata tất định.
 
-Quy tắc v2.0: `fetch_project_inputs.py` tải ảnh vào `media/`; AI xem ảnh rồi ghi `site_plan.json` (`architecture_style` bảng màu thật, `ground_plan_image` + `ground_uv_corners_m` dán mặt bằng lên `DECOR__ground`, `contiguous_rows`, `units_placement_m` bám pin `map.json`, `decor_houses_m`, `glass-dome`/`light-tower`, cây 4 tông); node `[A-Za-z0-9_-]` nối `__`; ẩn `FLOOR__`, `UNIT__`; camera thấp tầng hướng ra quảng trường; trục cao tầng có `footprint_xz_m` + `floor_keys`. Viewer tải 2 chặng (`project.glb` trước, `context.glb` sau).
+Quy tắc v2.0: `fetch_project_inputs.py` tải ảnh vào `media/`; AI xem ảnh rồi ghi `site_plan.json` (`architecture_style` bảng màu thật, `ground_plan_image` + `ground_uv_corners_m` dán mặt bằng lên `DECOR__ground`, `contiguous_rows`, `units_placement_m` bám pin `map.json`, `decor_houses_m`, `glass-dome`/`light-tower`, cây 4 tông); node `[A-Za-z0-9_-]` nối `__`; ẩn `FLOOR__`, `UNIT__`; camera thấp tầng hướng ra quảng trường; trục cao tầng có `footprint_xz_m` + `floor_keys`. 
 
-Quy tắc v2.3: Blender pass tùy chọn `python3 scripts/blender_build_bundle.py --bundle <out_dir>` (tìm `PROPTECH_BLENDER_BIN`, PATH, `/Applications/Blender.app`); `blender_postprocess.py` khôi phục tên, extras, ảnh, mesh gốc (giữ `COLOR_0` cây), xóa `extensions`, AO chỉ nướng lại `__SHELL`/`__MASS`; `batch_draws.py` gộp lệnh vẽ `<= 42`; validator thêm mã `GLB_NORMAL_WITHOUT_TANGENT`.
+Quy tắc v2.3: Blender pass tùy chọn `python3 scripts/blender_build_bundle.py --bundle <out_dir>`; `blender_postprocess.py` khôi phục tên, extras, ảnh, mesh gốc (giữ `COLOR_0` cây), xóa `extensions`, AO chỉ nướng lại `__SHELL`/`__MASS`; `batch_draws.py` gộp lệnh vẽ `<= 42`; validator thêm mã `GLB_NORMAL_WITHOUT_TANGENT`.
 
-Quy tắc v2.3.1 (cao tầng chi tiết): `site_plan.json` thêm `highrise_facade` (`ribbon_every_floors`, `balcony_glass`, `piers`, `crown_floors`, `mast_m`, `bay_w_m`, `tile_bays 3` × `tile_floors 2` → ô texture facade khớp đáy tầng thật, texel `>= 64 px/m`, cột lan can mỗi bay), `rooftop`/`facade` từng tòa trong `buildings_layout`, `podium_blocks_m` (`DECOR__podium_base` kính BLEND + đế đá), `decor_buildings_m` dãy nhà phố (`DECOR__site_mass`, extras `layer=site_mass`), `use_ground_plan_roads`; có `ground_plan_image` thì KHÔNG dựng đường chữ thập mặc định. Mặt bên mọi lăng trụ quấn thuận pháp tuyến (test `test_mesh_winding.py`), nếu ngược sẽ bị cull → tháp tối, không sáng đèn.
+v2.3.1: `highrise_facade`/`podium_blocks_m`/`decor_buildings_m` + luật quấn mặt bên: `references/glb-conventions.md`.
 
 ## Output Contract (A1 Core 3-File Bundle)
 
