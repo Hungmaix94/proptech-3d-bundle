@@ -306,19 +306,19 @@ def _ensure_plain_atlas(gltf: dict, writer: _Writer, keys: list[tuple], stats: d
         atlas_px = ATLAS_MAX_PX
         cell_px = max(1, atlas_px // cells_per_row)
     rows = atlas_px // cell_px
-    base = bytearray(atlas_px * atlas_px * 3)
-    mr = bytearray(atlas_px * atlas_px * 3)
+    base = bytearray(atlas_px * atlas_px * 4)
+    mr = bytearray(atlas_px * atlas_px * 4)
     uvs: dict[tuple, tuple[float, float]] = {}
     for cell, key in enumerate(uniq):
         r, g, b, metallic, roughness, _ds = key
         cx, cy = cell % rows, cell // rows
         for y in range(cy * cell_px, (cy + 1) * cell_px):
             for x in range(cx * cell_px, (cx + 1) * cell_px):
-                o = (y * atlas_px + x) * 3
-                base[o: o + 3] = bytes((r, g, b))
-                mr[o: o + 3] = bytes((0, roughness, metallic))
+                o = (y * atlas_px + x) * 4
+                base[o: o + 4] = bytes((r, g, b, 255))
+                mr[o: o + 4] = bytes((0, roughness, metallic, 255))
         uvs[key] = ((cx + 0.5) * cell_px / atlas_px, (cy + 0.5) * cell_px / atlas_px)
-    emissive = bytes(CELL_PX * CELL_PX * 3)
+    emissive = bytes((0, 0, 0, 255)) * (CELL_PX * CELL_PX)
     images = gltf.setdefault("images", [])
     textures = gltf.setdefault("textures", [])
     samplers = gltf.setdefault("samplers", [])
@@ -330,9 +330,9 @@ def _ensure_plain_atlas(gltf: dict, writer: _Writer, keys: list[tuple], stats: d
         textures.append({"source": len(images) - 1, "sampler": sampler})
         return len(textures) - 1
 
-    t_base = add_image(material_recipes.encode_png(atlas_px, atlas_px, bytes(base), 3))
-    t_mr = add_image(material_recipes.encode_png(atlas_px, atlas_px, bytes(mr), 3))
-    t_em = add_image(material_recipes.encode_png(CELL_PX, CELL_PX, emissive, 3))
+    t_base = add_image(material_recipes.encode_png(atlas_px, atlas_px, bytes(base), 4))
+    t_mr = add_image(material_recipes.encode_png(atlas_px, atlas_px, bytes(mr), 4))
+    t_em = add_image(material_recipes.encode_png(CELL_PX, CELL_PX, emissive, 4))
     materials = gltf.setdefault("materials", [])
     mats: dict[tuple, int] = {}
     for key in uniq:

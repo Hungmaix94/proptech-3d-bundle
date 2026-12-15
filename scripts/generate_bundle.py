@@ -1170,9 +1170,16 @@ def _build_detailed_house_mesh(
     return chunks
 
 
+def _amenity_dims(a: dict, defaults: tuple[float, float, float]) -> tuple[float, float, float]:
+    dims = [float(v) for v in (a.get("size_m") or [])][:3]
+    while len(dims) < 3:
+        dims.append(float(defaults[len(dims)]))
+    return dims[0], dims[1], dims[2]
+
+
 def _build_amenity_layers_for_item(a: dict) -> tuple[list[tuple], list[tuple], list[tuple]]:
     px, py, pz = a.get("position_m", [0.0, 0.0, 0.0])
-    w, d, h = a.get("size_m", [18.0, 12.0, 3.0])
+    w, d, h = _amenity_dims(a, (18.0, 12.0, 3.0))
     yaw_deg = float(a.get("yaw_deg", 0.0))
     kind = a.get("kind", "park-plaza")
     struct_raw: list[tuple[float, float, float, float, float, float]] = []
@@ -1423,7 +1430,7 @@ def _build_amenity_curved_meshes(gb: RichGlbBuilder, a: dict) -> tuple[list, lis
     if style not in ("glass-dome", "light-tower", "clock-tower", "fountain"):
         return None
     px, py, pz = [float(v) for v in a.get("position_m", [0.0, 0.0, 0.0])]
-    w, d, h = [float(v) for v in a.get("size_m", [16.0, 16.0, 7.2])]
+    w, d, h = _amenity_dims(a, (16.0, 16.0, 7.2))
     yaw_deg = float(a.get("yaw_deg", 0.0))
     s_chunks, w_chunks, c_chunks = [], [], []
     if style == "glass-dome":

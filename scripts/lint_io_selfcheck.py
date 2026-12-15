@@ -32,7 +32,7 @@ def good_highrise_cfg() -> dict:
         "origin_geo": {"lat": 20.988, "lng": 105.829, "timezone": "Asia/Ho_Chi_Minh"},
         "buildings": [{
             "key": "HH3A", "label": "Tower A", "center_m": [0.0, 0.0], "width_m": 32.0, "depth_m": 28.0,
-            "floors": [{"key": "F01", "label": "Floor 1", "base_m": 0.0, "height_m": 3.3}, {"key": "F02", "label": "Floor 2", "base_m": 3.3, "height_m": 3.3}],
+            "floors": [{"key": "F01", "label": "Floor 1", "base_m": 0.0, "height_m": 3.3}, {"key": "F02", "label": "Floor 2", "base_m": 3.3, "height_m": 3.3}, {"key": "F03", "label": "Floor 3", "base_m": 6.6, "height_m": 3.3}, {"key": "F04", "label": "Floor 4", "base_m": 9.9, "height_m": 3.3}],
             "axes": [
                 {"key": "01", "label": "Axis 01", "polygon_m": [[-14, -12], [-2, -12], [-2, -2], [-8, -2], [-8, -5], [-14, -5]], "look_direction_deg": 315},
                 {"key": "02", "label": "Axis 02", "polygon_m": [[2, -12], [14, -12], [14, -2], [2, -2]], "look_direction_deg": 45},

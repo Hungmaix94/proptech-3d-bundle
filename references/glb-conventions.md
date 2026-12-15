@@ -49,6 +49,7 @@ Node names MUST match `^[A-Za-z0-9_-]+$` (`__` separator; `GLTFLoader` strips `:
 |---|---|---|---|
 | Triangles (including hidden nodes) | `<= 150,000` | `<= 50,000` | `<= 200,000` |
 | Binary size | `<= 12 MB` | `<= 3 MB` | CMS zip `<= 30 MB` |
+| `project.glb` 12 MB split (v2.3) | `8,5` MiB geometry + `1,5` MiB images + `0,6` MiB JSON/accessors + `1,4` MiB reserve | - | a material with `normalTexture` needs `TANGENT` on its primitive (`GLB_NORMAL_WITHOUT_TANGENT`) |
 | Vertex AO `COLOR_0` (u8 VEC4, alpha 255) | on `BLDG__*`, `DECOR__*`, `ZONE__*__MASS`; never on `UNIT__`/`FLOOR__` | - | no `TEXCOORD_1`, no baked AO image |
 | PBR maps | `metallicRoughnessTexture` + `normalTexture` (+`TANGENT` f32 VEC4) + `emissiveTexture` on shells; opaque maps JPEG 4:4:4 q >= 90, PNG only with alpha; shell texel density `>= 64 px/m` | OPAQUE materials (no all-BLEND) | `DECOR__trees` alphaMode `MASK` |
 | Visible draw calls at overview | - | - | `<= 50` |
