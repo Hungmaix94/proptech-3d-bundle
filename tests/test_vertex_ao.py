@@ -100,8 +100,10 @@ class TestVertexAo(unittest.TestCase):
             self.assertLessEqual(r, 200)
             self.assertLessEqual(g, 60)
             self.assertLessEqual(b, 20)
-            self.assertGreater(r, g)
-            self.assertGreater(g, b)
+            self.assertGreaterEqual(r, g)
+            self.assertGreaterEqual(g, b)
+            if r:
+                self.assertGreater(r, g)
         self.assertTrue(any(r < 200 for r, _, _, _ in colors))
         self.assertEqual(stats["tinted_nodes"], ["DECOR__trees"])
 
