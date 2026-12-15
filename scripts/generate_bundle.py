@@ -465,6 +465,16 @@ def _opaque_image_blob(blob: bytes) -> tuple[bytes, str]:
     return material_recipes.encode_texture(w, h, bytes(data), ch)
 
 
+def _image_blob_has_transparency(blob: bytes) -> bool:
+    if blob[:8] != b"\x89PNG\r\n\x1a\n":
+        return False
+    decoded = vb.png_decode_rgb(blob)
+    if decoded is None:
+        return False
+    _, _, ch, data = decoded
+    return ch == 4 and any(data[i] < 128 for i in range(3, len(data), 4))
+
+
 def _rgba_png(png_blob: bytes) -> bytes:
     w, h, ch, data = vb.png_decode_rgb(png_blob)
     if ch == 4:
@@ -2195,9 +2205,11 @@ def _build_project_from_behavior(behavior: dict, out_dir: str, cfg: dict | None 
     fac_w, fac_h = (256, 128) if is_example else (1024, 512)
     arch_style = (cfg or {}).get("architecture_style") if isinstance(cfg, dict) else None
     g_img_path = (cfg or {}).get("ground_plan_image") if isinstance(cfg, dict) else None
+    ground_cut_by_alpha = False
     if isinstance(g_img_path, str) and os.path.isfile(g_img_path):
         with open(g_img_path, "rb") as gfh:
             g_bytes = gfh.read()
+        ground_cut_by_alpha = _image_blob_has_transparency(g_bytes)
         t_ground = gb.image(*_opaque_image_blob(g_bytes))
     else:
         t_ground = gb.image(_rgba_png(make_clean_png(min(256, tex_px), min(256, tex_px), "ground")), "image/png")
@@ -2217,7 +2229,7 @@ def _build_project_from_behavior(behavior: dict, out_dir: str, cfg: dict | None 
     t_layout = gb.image(*_opaque_image_blob(make_clean_png(128, 128, "layout")))
     t_leaf = gb.image(material_recipes.encode_png(96, 96, material_recipes.leaf_card_rgba(96), 4), "image/png")
 
-    m_ground = gb.material([1.0, 1.0, 1.0, 1.0], roughness=0.94, texture=t_ground)
+    m_ground = gb.material([1.0, 1.0, 1.0, 1.0], roughness=0.94, texture=t_ground, alpha_mask=ground_cut_by_alpha)
     m_sidewalk = gb.material([0.78, 0.76, 0.72, 1.0], roughness=0.88)
     m_road = gb.material([0.27, 0.29, 0.32, 1.0], roughness=0.9)
     m_shell = gb.material([0.98, 0.98, 1.0, 1.0], roughness=1.0, texture=t_facade, mr_texture=t_facade_mr, normal_texture=t_facade_nm, emissive_texture=t_facade_em) if needs_facade else None

@@ -176,11 +176,17 @@ def _restore_meshes_from_source(gltf: dict, binary: bytearray, src_gltf: dict, s
     src_by_name = {n["name"]: n for n in src_nodes if n.get("name") and "mesh" in n}
     mat_by_name = {m["name"]: i for i, m in enumerate(gltf.get("materials", [])) if m.get("name")}
     restored: list[str] = []
+    reuse: dict[int, int] = {}
     for node in gltf.get("nodes", []):
         name = str(node.get("name", ""))
         if "mesh" not in node or is_relief_target(name) or name not in src_by_name:
             continue
-        src_mesh = src_gltf["meshes"][src_by_name[name]["mesh"]]
+        src_mi = src_by_name[name]["mesh"]
+        if src_mi in reuse:
+            node["mesh"] = reuse[src_mi]
+            restored.append(name)
+            continue
+        src_mesh = src_gltf["meshes"][src_mi]
         prims = []
         for sp in src_mesh.get("primitives", []):
             prim = {"attributes": {k: _copy_accessor(gltf, binary, src_gltf, src_binary, v) for k, v in sp.get("attributes", {}).items()}}
@@ -196,6 +202,7 @@ def _restore_meshes_from_source(gltf: dict, binary: bytearray, src_gltf: dict, s
             mesh["name"] = src_mesh["name"]
         gltf.setdefault("meshes", []).append(mesh)
         node["mesh"] = len(gltf["meshes"]) - 1
+        reuse[src_mi] = node["mesh"]
         restored.append(name)
     _prune_unused_meshes(gltf)
     return restored
