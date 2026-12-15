@@ -1179,6 +1179,9 @@ HIGHRISE_FACADE_DEFAULTS = {
     "ledge_out_m": 0.42,
     "ribbon_out_m": 0.60,
     "penthouse_inset_m": 2.5,
+    "bay_w_m": 4.2,
+    "tile_bays": 3,
+    "tile_floors": 2,
 }
 
 ROOFTOP_DEFAULTS = {"garden": True, "pergola": True, "solar": False, "trees": 4, "water": False}
@@ -1285,6 +1288,9 @@ def _build_highrise_facade_chunks(
     floor_hs = sorted(float(f["height_m"]) for f in floors) or [3.3]
     floor_h = floor_hs[len(floor_hs) // 2]
     ordered = sorted(floors, key=lambda f: float(f["base_m"]))
+    ledge_perimeter_m = sum(math.hypot(ledge_poly[(i + 1) % len(ledge_poly)][0] - p[0], ledge_poly[(i + 1) % len(ledge_poly)][1] - p[1]) for i, p in enumerate(ledge_poly))
+    rail_post_count = max(4, int(round(ledge_perimeter_m / max(1.0, float(hf.get("bay_w_m") or 4.2)))))
+    rail_post_pts = _poly_perimeter_points(ledge_poly, rail_post_count)
     for idx, f in enumerate(ordered):
         base = float(f["base_m"])
         if base < pod_h + 0.5 or base > top - 0.6:
@@ -1295,6 +1301,9 @@ def _build_highrise_facade_chunks(
             ledge_chunks.append(gb.polygon_prism_to_mesh_data(ledge_poly, base - 0.30, base + 0.22))
         if hf.get("balcony_glass"):
             glass_chunks.append(gb.polygon_prism_to_mesh_data(ledge_poly, base + 0.22, base + 1.10))
+            ledge_chunks.append(gb.boxes_to_mesh_data([
+                (px - nx * 0.05, base + 0.71, pz - nz * 0.05, 0.10, 0.98, 0.10, yaw) for px, pz, yaw, nx, nz in rail_post_pts
+            ]))
     ribbon_chunks.append(gb.polygon_prism_to_mesh_data(ribbon_poly, top - 0.40, top + 0.24))
     pier_count = int(hf.get("piers") or 0)
     if pier_count > 0:
@@ -2197,7 +2206,12 @@ def _build_project_from_behavior(behavior: dict, out_dir: str, cfg: dict | None 
     t_facade = t_facade_mr = t_facade_nm = t_facade_em = None
     t_atlas = t_atlas_mr = t_atlas_nm = t_atlas_em = None
     if needs_facade:
-        t_facade, t_facade_mr, t_facade_nm, t_facade_em = _pbr_texture_set(gb, make_clean_png(fac_w, fac_h, "facade", arch_style=arch_style), None)
+        hf_global = _highrise_facade_cfg(cfg, {})
+        fac_tile_bays = max(1, int(hf_global.get("tile_bays") or 3)) if hf_global else 8
+        fac_tile_floors = max(1, int(hf_global.get("tile_floors") or 2)) if hf_global else 8
+        t_facade, t_facade_mr, t_facade_nm, t_facade_em = _pbr_texture_set(
+            gb, make_clean_png(fac_w, fac_h, "facade", arch_style=arch_style, facade_bays=fac_tile_bays, facade_floors=fac_tile_floors), None,
+        )
     if needs_atlas:
         t_atlas, t_atlas_mr, t_atlas_nm, t_atlas_em = _pbr_texture_set(gb, make_clean_png(tex_px, tex_px, "arch_atlas", arch_style=arch_style), ATLAS_REGION_RECIPES)
     t_layout = gb.image(*_opaque_image_blob(make_clean_png(128, 128, "layout")))
@@ -2355,7 +2369,7 @@ def _build_project_from_behavior(behavior: dict, out_dir: str, cfg: dict | None 
                             gb, dcx + off * tx_d, dcz + off * tz_d, sub_w, bar_dep + 0.4, dsy, eff_yaw, dk, contiguous=contiguous_all,
                         ))
     if decor_chunks:
-        gb.node_raw_multi_prim("DECOR__site_mass", [(gb.merge_mesh_data(decor_chunks), m_house_atlas)])
+        gb.node_raw_multi_prim("DECOR__site_mass", [(gb.merge_mesh_data(decor_chunks), m_house_atlas)], extras={"layer": "site_mass"})
 
     podium_blocks = (cfg or {}).get("podium_blocks_m") if isinstance(cfg, dict) and isinstance(cfg.get("podium_blocks_m"), list) else []
     if podium_blocks:
@@ -2506,10 +2520,22 @@ def _build_project_from_behavior(behavior: dict, out_dir: str, cfg: dict | None 
                 perimeter_m = sum(math.hypot(bldg_poly[(i + 1) % len(bldg_poly)][0] - p[0], bldg_poly[(i + 1) % len(bldg_poly)][1] - p[1]) for i, p in enumerate(bldg_poly))
                 floor_hs = sorted(float(f["height_m"]) for f in floors) or [3.3]
                 tile_floor_h = floor_hs[len(floor_hs) // 2]
+                tile_w_m = max(1, int(hf.get("tile_bays") or 3)) * float(hf.get("bay_w_m") or 4.2)
+                tile_h_m = max(1, int(hf.get("tile_floors") or 2)) * tile_floor_h
+                texel_min = float(vb.TEXEL_DENSITY_MIN_PX_PER_M)
+                first_floor_base = min((float(f["base_m"]) for f in floors), default=0.0)
+                tile_align_y = max(0.0, first_floor_base - tile_h_m * math.floor(first_floor_base / tile_h_m))
+                facade_u_repeats = max(1.0, perimeter_m / tile_w_m, perimeter_m * texel_min / float(fac_w))
+                facade_v_per_m = max(1.0 / tile_h_m, texel_min / float(fac_h))
                 shell_chunks[1] = gb.polygon_prism_to_mesh_data(
-                    bldg_poly, 0.0, top,
-                    uv_scale=(max(1.0, perimeter_m / (8.0 * float(hf.get("bay_w_m") or 4.2))), max(1.0, top / (8.0 * tile_floor_h))),
+                    bldg_poly, tile_align_y, top,
+                    uv_scale=(facade_u_repeats, max(1.0, (top - tile_align_y) * facade_v_per_m)),
                 )
+                if tile_align_y > 0.05:
+                    shell_chunks.append(gb.polygon_prism_to_mesh_data(
+                        bldg_poly, 0.0, tile_align_y,
+                        uv_scale=(facade_u_repeats, max(0.05, tile_align_y * facade_v_per_m)),
+                    ))
                 ribbon_chunks, ledge_chunks, glass_chunks, pent_top, pent_poly = _build_highrise_facade_chunks(gb, bldg_poly, floors, top, pod_h, hf)
                 ribbon_rgb = _rgb(hf, "ribbon_rgb", (200, 134, 75))
                 ledge_rgb = _rgb(hf, "ledge_rgb", (239, 232, 218))
