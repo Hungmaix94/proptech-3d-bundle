@@ -2835,6 +2835,145 @@ def finalize_bundle(
     }
 
 
+def _layout_aliases(raw, key: str) -> set[str]:
+    out = {str(key)}
+    if isinstance(raw, (list, tuple)):
+        out.update(str(v) for v in raw)
+    elif raw is not None:
+        out.add(str(raw))
+    return out
+
+
+def _apply_buildings_layout(cfg: dict, site_plan: dict) -> None:
+    layout = site_plan.get("buildings_layout")
+    if not isinstance(layout, dict):
+        return
+    for b in cfg.get("buildings") or []:
+        spec = layout.get(str(b.get("key")))
+        if not isinstance(spec, dict):
+            continue
+        if spec.get("label"):
+            b["label"] = str(spec["label"])
+        if isinstance(spec.get("center_m"), list) and len(spec["center_m"]) == 2:
+            b["center_m"] = [float(spec["center_m"][0]), float(spec["center_m"][1])]
+        if isinstance(spec.get("footprint_xz_m"), list) and len(spec["footprint_xz_m"]) >= 3:
+            fp = [[float(pt[0]), float(pt[1])] for pt in spec["footprint_xz_m"]]
+            xs = [pt[0] for pt in fp]
+            zs = [pt[1] for pt in fp]
+            b["footprint_xz_m"] = fp
+            b["width_m"] = round(max(xs) - min(xs), 3)
+            b["depth_m"] = round(max(zs) - min(zs), 3)
+            if not (isinstance(spec.get("center_m"), list) and len(spec["center_m"]) == 2):
+                b["center_m"] = [round((max(xs) + min(xs)) / 2.0, 3), round((max(zs) + min(zs)) / 2.0, 3)]
+        if isinstance(spec.get("focus_camera"), dict):
+            b["focus_camera"] = spec["focus_camera"]
+        floor_alias: dict[str, str] = {}
+        if isinstance(spec.get("floors"), list) and spec["floors"]:
+            floors = []
+            for f in spec["floors"]:
+                entry = {"key": str(f["key"]), "label": str(f.get("label") or f["key"]), "base_m": float(f["base_m"]), "height_m": float(f.get("height_m", 3.3))}
+                if f.get("layout_image"):
+                    entry["layout_image"] = str(f["layout_image"])
+                floors.append(entry)
+                for alias in _layout_aliases(f.get("unit_floor"), entry["key"]):
+                    floor_alias[alias] = entry["key"]
+            b["floors"] = floors
+        axis_alias: dict[str, str] = {}
+        if isinstance(spec.get("axes"), list) and spec["axes"]:
+            axes = []
+            for a in spec["axes"]:
+                entry = {"key": str(a["key"]), "label": str(a.get("label") or a["key"])}
+                for extra in ("footprint_xz_m", "polygon_m", "floor_keys", "look_direction_deg", "view_anchor"):
+                    if a.get(extra) is not None:
+                        entry[extra] = a[extra]
+                axes.append(entry)
+                for alias in _layout_aliases(a.get("unit_axis"), entry["key"]):
+                    axis_alias[alias] = entry["key"]
+            b["axes"] = axes
+        for u in b.get("units") or []:
+            u["floor"] = floor_alias.get(str(u.get("floor")), str(u.get("floor")))
+            u["axis"] = axis_alias.get(str(u.get("axis")), str(u.get("axis")))
+
+
+def _apply_site_plan_common(cfg: dict, site_plan: dict, intake_dir: str, amenities_cfg: list) -> list:
+    _apply_buildings_layout(cfg, site_plan)
+    if isinstance(site_plan.get("architecture_style"), dict):
+        cfg["architecture_style"] = site_plan["architecture_style"]
+    if site_plan.get("contiguous_rows") is not None:
+        cfg["contiguous_rows"] = bool(site_plan["contiguous_rows"])
+    if site_plan.get("use_ground_plan_roads") is not None:
+        cfg["use_ground_plan_roads"] = bool(site_plan["use_ground_plan_roads"])
+    if isinstance(site_plan.get("ground_plan_image"), str) and site_plan["ground_plan_image"].strip():
+        g_rel = site_plan["ground_plan_image"].strip()
+        cfg["ground_plan_image"] = g_rel if os.path.isabs(g_rel) else os.path.join(intake_dir, g_rel)
+    if isinstance(site_plan.get("ground_uv_corners_m"), list) and len(site_plan["ground_uv_corners_m"]) == 4:
+        cfg["ground_uv_corners_m"] = site_plan["ground_uv_corners_m"]
+    if isinstance(site_plan.get("decor_houses_m"), list):
+        cfg["decor_houses_m"] = site_plan["decor_houses_m"]
+    if isinstance(site_plan.get("parcel_polygon_m"), list) and len(site_plan["parcel_polygon_m"]) >= 3:
+        cfg["parcel_polygon_m"] = site_plan["parcel_polygon_m"]
+    if isinstance(site_plan.get("camera_center_m"), list) and len(site_plan["camera_center_m"]) == 2:
+        cfg["camera_center_m"] = site_plan["camera_center_m"]
+    if isinstance(site_plan.get("camera_initial_offset_m"), list) and len(site_plan["camera_initial_offset_m"]) == 3:
+        cfg["camera_initial_offset_m"] = site_plan["camera_initial_offset_m"]
+    if site_plan.get("map_zoom") is not None:
+        cfg["map_zoom"] = float(site_plan["map_zoom"])
+    if site_plan.get("map_bearing") is not None:
+        cfg["map_bearing"] = float(site_plan["map_bearing"])
+    if isinstance(site_plan.get("road_segments_m"), list):
+        cfg["road_segments_m"] = site_plan["road_segments_m"]
+    if isinstance(site_plan.get("road_boxes_m"), list):
+        cfg["road_boxes_m"] = site_plan["road_boxes_m"]
+    if isinstance(site_plan.get("plaza_paving_m"), list):
+        cfg["plaza_paving_m"] = site_plan["plaza_paving_m"]
+    if isinstance(site_plan.get("landscape_water_m"), list):
+        cfg["landscape_water_m"] = site_plan["landscape_water_m"]
+    if isinstance(site_plan.get("decor_buildings_m"), list):
+        cfg["decor_buildings_m"] = site_plan["decor_buildings_m"]
+    if isinstance(site_plan.get("trees"), list):
+        cfg["trees"] = site_plan["trees"]
+    if isinstance(site_plan.get("amenities"), list) and site_plan["amenities"]:
+        sp_am = []
+        for ai, am in enumerate(site_plan["amenities"]):
+            if not isinstance(am, dict):
+                continue
+            alabel = str(am.get("label") or am.get("name") or f"Amenity {ai + 1}").strip()
+            akey = safe_node_id(am.get("key") or f"am-{ai + 1}").lower()
+            sp_item = {
+                "key": akey,
+                "label": alabel,
+                "kind": str(am.get("kind") or _infer_amenity_kind(alabel)),
+                "position_m": [float(v) for v in (am.get("position_m") or [0.0, 0.0, 0.0])],
+                "size_m": [float(v) for v in (am.get("size_m") or [16.0, 12.0, 2.5])],
+                "order": int(am.get("order", ai + 1)),
+                "priority": int(am.get("priority", 1 if ai < 3 else 2)),
+            }
+            if am.get("yaw_deg") is not None:
+                sp_item["yaw_deg"] = float(am["yaw_deg"])
+            if am.get("style"):
+                sp_item["style"] = str(am["style"])
+            if am.get("description"):
+                sp_item["description"] = str(am["description"])
+            sp_am.append(sp_item)
+        if sp_am:
+            cfg["amenities"] = sp_am
+            amenities_cfg = sp_am
+    am_layout = site_plan.get("amenities_layout")
+    if isinstance(am_layout, list) and amenities_cfg:
+        for ai, am_item in enumerate(amenities_cfg):
+            if ai < len(am_layout) and isinstance(am_layout[ai], dict):
+                ov = am_layout[ai]
+                if isinstance(ov.get("position_m"), list):
+                    am_item["position_m"] = [float(v) for v in ov["position_m"]]
+                if isinstance(ov.get("size_m"), list):
+                    am_item["size_m"] = [float(v) for v in ov["size_m"]]
+                if ov.get("yaw_deg") is not None:
+                    am_item["yaw_deg"] = float(ov["yaw_deg"])
+                if ov.get("kind"):
+                    am_item["kind"] = str(ov["kind"])
+    return amenities_cfg
+
+
 def _infer_amenity_kind(label: str) -> str:
     low = label.lower()
     if any(w in low for w in ("bể bơi", "be boi", "pool", "swim")):
@@ -3099,6 +3238,15 @@ def _cfg_from_intake_dir(intake_dir: str) -> dict:
             max_extent_x = max(max_extent_x, abs(bx) + tw / 2.0 + 45.0)
             max_extent_z = max(max_extent_z, abs(bz) + td / 2.0 + 55.0)
         cfg["buildings"] = buildings_cfg
+        if isinstance(site_plan, dict):
+            amenities_cfg = _apply_site_plan_common(cfg, site_plan, intake_dir, amenities_cfg)
+            for b_cfg in buildings_cfg:
+                bx, bz = b_cfg["center_m"]
+                max_extent_x = max(max_extent_x, abs(float(bx)) + float(b_cfg["width_m"]) / 2.0 + 45.0)
+                max_extent_z = max(max_extent_z, abs(float(bz)) + float(b_cfg["depth_m"]) / 2.0 + 55.0)
+            for pt in cfg.get("parcel_polygon_m") or []:
+                max_extent_x = max(max_extent_x, abs(float(pt[0])) + 45.0)
+                max_extent_z = max(max_extent_z, abs(float(pt[1])) + 45.0)
 
     if typology in ("lowrise", "mixed"):
         by_z: dict[str, list[dict]] = {}
@@ -3150,80 +3298,7 @@ def _cfg_from_intake_dir(intake_dir: str) -> dict:
                     z_obj = _layout_zone_strip(zk, zu, {"start_m": [-30.0, 0.0], "end_m": [30.0, 0.0], "rows": 1})
                 zones_cfg.append(z_obj)
             cfg["zones"] = zones_cfg
-            if isinstance(site_plan.get("architecture_style"), dict):
-                cfg["architecture_style"] = site_plan["architecture_style"]
-            if site_plan.get("contiguous_rows") is not None:
-                cfg["contiguous_rows"] = bool(site_plan["contiguous_rows"])
-            if site_plan.get("use_ground_plan_roads") is not None:
-                cfg["use_ground_plan_roads"] = bool(site_plan["use_ground_plan_roads"])
-            if isinstance(site_plan.get("ground_plan_image"), str) and site_plan["ground_plan_image"].strip():
-                g_rel = site_plan["ground_plan_image"].strip()
-                cfg["ground_plan_image"] = g_rel if os.path.isabs(g_rel) else os.path.join(intake_dir, g_rel)
-            if isinstance(site_plan.get("ground_uv_corners_m"), list) and len(site_plan["ground_uv_corners_m"]) == 4:
-                cfg["ground_uv_corners_m"] = site_plan["ground_uv_corners_m"]
-            if isinstance(site_plan.get("decor_houses_m"), list):
-                cfg["decor_houses_m"] = site_plan["decor_houses_m"]
-            if isinstance(site_plan.get("parcel_polygon_m"), list) and len(site_plan["parcel_polygon_m"]) >= 3:
-                cfg["parcel_polygon_m"] = site_plan["parcel_polygon_m"]
-            if isinstance(site_plan.get("camera_center_m"), list) and len(site_plan["camera_center_m"]) == 2:
-                cfg["camera_center_m"] = site_plan["camera_center_m"]
-            if isinstance(site_plan.get("camera_initial_offset_m"), list) and len(site_plan["camera_initial_offset_m"]) == 3:
-                cfg["camera_initial_offset_m"] = site_plan["camera_initial_offset_m"]
-            if site_plan.get("map_zoom") is not None:
-                cfg["map_zoom"] = float(site_plan["map_zoom"])
-            if site_plan.get("map_bearing") is not None:
-                cfg["map_bearing"] = float(site_plan["map_bearing"])
-            if isinstance(site_plan.get("road_segments_m"), list):
-                cfg["road_segments_m"] = site_plan["road_segments_m"]
-            if isinstance(site_plan.get("road_boxes_m"), list):
-                cfg["road_boxes_m"] = site_plan["road_boxes_m"]
-            if isinstance(site_plan.get("plaza_paving_m"), list):
-                cfg["plaza_paving_m"] = site_plan["plaza_paving_m"]
-            if isinstance(site_plan.get("landscape_water_m"), list):
-                cfg["landscape_water_m"] = site_plan["landscape_water_m"]
-            if isinstance(site_plan.get("decor_buildings_m"), list):
-                cfg["decor_buildings_m"] = site_plan["decor_buildings_m"]
-            if isinstance(site_plan.get("trees"), list):
-                cfg["trees"] = site_plan["trees"]
-            if isinstance(site_plan.get("amenities"), list) and site_plan["amenities"]:
-                sp_am = []
-                for ai, am in enumerate(site_plan["amenities"]):
-                    if not isinstance(am, dict):
-                        continue
-                    alabel = str(am.get("label") or am.get("name") or f"Amenity {ai + 1}").strip()
-                    akey = safe_node_id(am.get("key") or f"am-{ai + 1}").lower()
-                    sp_item = {
-                        "key": akey,
-                        "label": alabel,
-                        "kind": str(am.get("kind") or _infer_amenity_kind(alabel)),
-                        "position_m": [float(v) for v in (am.get("position_m") or [0.0, 0.0, 0.0])],
-                        "size_m": [float(v) for v in (am.get("size_m") or [16.0, 12.0, 2.5])],
-                        "order": int(am.get("order", ai + 1)),
-                        "priority": int(am.get("priority", 1 if ai < 3 else 2)),
-                    }
-                    if am.get("yaw_deg") is not None:
-                        sp_item["yaw_deg"] = float(am["yaw_deg"])
-                    if am.get("style"):
-                        sp_item["style"] = str(am["style"])
-                    if am.get("description"):
-                        sp_item["description"] = str(am["description"])
-                    sp_am.append(sp_item)
-                if sp_am:
-                    cfg["amenities"] = sp_am
-                    amenities_cfg = sp_am
-            am_layout = site_plan.get("amenities_layout")
-            if isinstance(am_layout, list) and amenities_cfg:
-                for ai, am_item in enumerate(amenities_cfg):
-                    if ai < len(am_layout) and isinstance(am_layout[ai], dict):
-                        ov = am_layout[ai]
-                        if isinstance(ov.get("position_m"), list):
-                            am_item["position_m"] = [float(v) for v in ov["position_m"]]
-                        if isinstance(ov.get("size_m"), list):
-                            am_item["size_m"] = [float(v) for v in ov["size_m"]]
-                        if ov.get("yaw_deg") is not None:
-                            am_item["yaw_deg"] = float(ov["yaw_deg"])
-                        if ov.get("kind"):
-                            am_item["kind"] = str(ov["kind"])
+            amenities_cfg = _apply_site_plan_common(cfg, site_plan, intake_dir, amenities_cfg)
             all_pts = list(cfg.get("parcel_polygon_m") or [])
             for z_obj in zones_cfg:
                 all_pts.append(z_obj["center_m"])
