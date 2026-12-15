@@ -26,6 +26,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
+import batch_draws  # noqa: E402
 import lint_io  # noqa: E402
 import material_recipes  # noqa: E402
 import vertex_ao  # noqa: E402
@@ -523,7 +524,7 @@ class RichGlbBuilder(vb.GlbBuilder):
         self.materials.append(mat)
         return len(self.materials) - 1
 
-    def _prim_from_data(self, pos: list, nrm: list, uvs: list, idx: list, material: int) -> dict:
+    def _prim_from_data(self, pos: list, nrm: list, uvs: list, idx: list, material: int, colors: list | None = None) -> dict:
         pos_blob = b"".join(struct.pack("<fff", *p) for p in pos)
         nrm_blob = b"".join(struct.pack("<fff", *n) for n in nrm)
         uv_blob = b"".join(struct.pack("<ff", *u) for u in uvs)
@@ -551,6 +552,10 @@ class RichGlbBuilder(vb.GlbBuilder):
             tan_bv = self._buffer_view(b"".join(struct.pack("<ffff", *t) for t in tangents), 34962)
             self.accessors.append({"bufferView": tan_bv, "componentType": 5126, "count": len(tangents), "type": "VEC4"})
             attrs["TANGENT"] = len(self.accessors) - 1
+        if colors:
+            col_bv = self._buffer_view(b"".join(struct.pack("<BBBB", int(c[0]), int(c[1]), int(c[2]), 255) for c in colors), 34962)
+            self.accessors.append({"bufferView": col_bv, "componentType": 5121, "count": len(colors), "type": "VEC4", "normalized": True})
+            attrs["COLOR_0"] = len(self.accessors) - 1
         return {"attributes": attrs, "indices": ia, "material": material, "mode": 4}
 
     def _add_mesh_buffers(
@@ -971,12 +976,22 @@ class RichGlbBuilder(vb.GlbBuilder):
         extras: dict | None = None,
     ) -> int:
         prims = []
-        for (pos, nrm, uvs, idx), mat in parts:
+        for part in parts:
+            (pos, nrm, uvs, idx), mat = part[0], part[1]
+            colors = part[2] if len(part) > 2 else None
             if not pos or not idx:
                 continue
-            prims.append(self._prim_from_data(pos, nrm, uvs, idx, mat))
+            prims.append(self._prim_from_data(pos, nrm, uvs, idx, mat, colors=colors))
         self.meshes.append({"name": "mesh_%d" % len(self.meshes), "primitives": prims})
         return self._attach_node(name, len(self.meshes) - 1, visible=visible, parent=parent, extras=extras)
+
+    def merge_mesh_data_with_tints(self, chunks: list[tuple[tuple[list, list, list, list], tuple[int, int, int]]]) -> tuple[tuple[list, list, list, list], list]:
+        kept = [c for c, _ in chunks if c[0] and c[3]]
+        colors: list = []
+        for (cp, _cn, _cu, ci), tint in chunks:
+            if cp and ci:
+                colors.extend([tint] * len(cp))
+        return self.merge_mesh_data(kept), colors
 
     def node_flat_polygon(
         self,
@@ -1163,6 +1178,8 @@ def _build_amenity_layers_for_item(a: dict) -> tuple[list[tuple], list[tuple], l
     struct_raw: list[tuple[float, float, float, float, float, float]] = []
     water_raw: list[tuple[float, float, float, float, float, float]] = []
     accent_raw: list[tuple[float, float, float, float, float, float]] = []
+    if kind in LIFE_STATIC_KINDS:
+        return [], [], []
 
     def emit(raw_list: list[tuple[float, float, float, float, float, float]]) -> list[tuple]:
         out_l: list[tuple] = []
@@ -1273,6 +1290,46 @@ def _build_amenity_layers_for_item(a: dict) -> tuple[list[tuple], list[tuple], l
     return emit(struct_raw), emit(water_raw), emit(accent_raw)
 
 
+LIFE_STATIC_KINDS = ("street-lamps", "street-life")
+
+
+def _build_life_static_boxes(a: dict) -> tuple[list[tuple], list[tuple]]:
+    px, py, pz = [float(v) for v in a.get("position_m", [0.0, 0.0, 0.0])]
+    length = float((a.get("size_m") or [24.0, 4.0])[0])
+    yaw_deg = float(a.get("yaw_deg", 0.0))
+    kind = a.get("kind")
+    struct_boxes: list[tuple] = []
+    accent_boxes: list[tuple] = []
+
+    def place(dx: float, dy: float, dz: float, sx: float, sy: float, sz: float) -> tuple:
+        rx, rz = _rot_xz(dx, dz, yaw_deg)
+        return (px + rx, py + dy, pz + rz, sx, sy, sz, yaw_deg)
+
+    if kind == "street-lamps":
+        count = max(2, int(length // 8.0) + 1)
+        for i in range(count):
+            dx = -length / 2.0 + i * (length / max(1, count - 1))
+            struct_boxes.append(place(dx, 2.25, 0.0, 0.16, 4.5, 0.16))
+            struct_boxes.append(place(dx, 4.5, 0.35, 0.10, 0.10, 0.8))
+            accent_boxes.append(place(dx, 4.55, 0.75, 0.7, 0.22, 0.36))
+    elif kind == "street-life":
+        slot = 0
+        dx = -length / 2.0 + 2.5
+        while dx < length / 2.0 - 2.0:
+            if slot % 3 == 2:
+                struct_boxes.append(place(dx, 0.7, 0.0, 4.4, 0.95, 1.8))
+                accent_boxes.append(place(dx - 0.2, 1.45, 0.0, 2.4, 0.6, 1.6))
+                dx += 7.0
+            else:
+                accent_boxes.append(place(dx, 0.45, 0.0, 1.8, 0.08, 0.5))
+                accent_boxes.append(place(dx, 0.72, -0.22, 1.8, 0.5, 0.06))
+                struct_boxes.append(place(dx - 0.75, 0.22, 0.0, 0.08, 0.44, 0.46))
+                struct_boxes.append(place(dx + 0.75, 0.22, 0.0, 0.08, 0.44, 0.46))
+                dx += 4.5
+            slot += 1
+    return struct_boxes, accent_boxes
+
+
 def _build_amenity_boxes_for_item(a: dict) -> list[tuple]:
     s_b, w_b, c_b = _build_amenity_layers_for_item(a)
     return s_b + w_b + c_b
@@ -1297,14 +1354,39 @@ def _build_amenity_pick_aabbs(amenities: list[dict]) -> dict[str, list[list[floa
     return out
 
 
-def _build_tree_meshes(gb: RichGlbBuilder, trees: list[dict]) -> tuple[list, list, list, list]:
-    """Dựng tán cây đa diện cầu mượt + thân trụ thuôn mượt (thay khối hộp vuông Minecraft)."""
-    trunk_chunks, green_chunks, blossom_chunks, purple_chunks = [], [], [], []
+TREE_SPECIES_TINTS = {
+    "shade": (115, 158, 77), "blossom": (237, 107, 133), "purple": (158, 115, 199),
+    "palm": (133, 179, 82), "conifer": (64, 117, 77), "hedge": (102, 153, 71),
+}
+PURPLE_SPECIES = ("purple-blossom", "bang-lang", "lagerstroemia")
+BLOSSOM_SPECIES = ("flowering-tree", "flamboyant", "crimson-blossom", "blossom-tree")
+
+
+def _tree_species_group(species: str) -> str:
+    if species == "coastal-palm":
+        return "palm"
+    if species == "mountain-conifer":
+        return "conifer"
+    if species == "ornamental-hedge":
+        return "hedge"
+    if species in PURPLE_SPECIES:
+        return "purple"
+    if species in BLOSSOM_SPECIES:
+        return "blossom"
+    return "shade"
+
+
+def _build_tree_meshes(gb: RichGlbBuilder, trees: list[dict]) -> tuple[list, list]:
+    """Tán cây 1 vật liệu MASK, tint theo loài ghi COLOR_0; thân trụ thuôn."""
+    trunk_chunks: list = []
+    crown_chunks: list = []
     for t in trees:
         px, py, pz = t.get("position_m", [0.0, 0.0, 0.0])
         sc = float(t.get("scale", 1.0))
         species = str(t.get("species", "shade-broadleaf")).lower()
-        if species == "coastal-palm":
+        group = _tree_species_group(species)
+        tint = TREE_SPECIES_TINTS[group]
+        if group == "palm":
             trunk_chunks.append(gb.cylinder_to_mesh_data(px, py, py + 3.0 * sc, pz, 0.26 * sc, 0.20 * sc, segs=6, cap_top=False))
             trunk_chunks.append(gb.cylinder_to_mesh_data(px + 0.12 * sc, py + 2.9 * sc, py + 5.8 * sc, pz, 0.20 * sc, 0.14 * sc, segs=6))
             frond_boxes = []
@@ -1314,35 +1396,31 @@ def _build_tree_meshes(gb: RichGlbBuilder, trees: list[dict]) -> tuple[list, lis
                 frond_boxes.append((px + 0.12 * sc + fx, py + 5.75 * sc, pz + fz, 2.7 * sc, 0.22 * sc, 0.65 * sc, ang))
                 fx2, fz2 = _rot_xz(2.45 * sc, 0.0, ang)
                 frond_boxes.append((px + 0.12 * sc + fx2, py + 5.25 * sc, pz + fz2, 1.3 * sc, 0.22 * sc, 0.45 * sc, ang))
-            green_chunks.append(gb.boxes_to_mesh_data(frond_boxes))
-            green_chunks.append(gb.sphere_to_mesh_data(px + 0.12 * sc, py + 5.95 * sc, pz, 0.75 * sc, 0.45 * sc, 0.75 * sc, segs=6, rings=3))
-        elif species == "mountain-conifer":
+            crown_chunks.append((gb.boxes_to_mesh_data(frond_boxes), tint))
+            crown_chunks.append((gb.sphere_to_mesh_data(px + 0.12 * sc, py + 5.95 * sc, pz, 0.75 * sc, 0.45 * sc, 0.75 * sc, segs=6, rings=3), tint))
+        elif group == "conifer":
             trunk_chunks.append(gb.cylinder_to_mesh_data(px, py, py + 2.8 * sc, pz, 0.24 * sc, 0.14 * sc, segs=6))
-            green_chunks.append(gb.cylinder_to_mesh_data(px, py + 1.8 * sc, py + 4.0 * sc, pz, 1.55 * sc, 0.35 * sc, segs=7))
-            green_chunks.append(gb.cylinder_to_mesh_data(px, py + 3.2 * sc, py + 5.6 * sc, pz, 1.15 * sc, 0.12 * sc, segs=7))
-        elif species == "ornamental-hedge":
-            green_chunks.append(gb.sphere_to_mesh_data(px, py + 0.55 * sc, pz, 1.2 * sc, 0.65 * sc, 0.85 * sc, segs=7, rings=4))
+            crown_chunks.append((gb.cylinder_to_mesh_data(px, py + 1.8 * sc, py + 4.0 * sc, pz, 1.55 * sc, 0.35 * sc, segs=7), tint))
+            crown_chunks.append((gb.cylinder_to_mesh_data(px, py + 3.2 * sc, py + 5.6 * sc, pz, 1.15 * sc, 0.12 * sc, segs=7), tint))
+        elif group == "hedge":
+            crown_chunks.append((gb.sphere_to_mesh_data(px, py + 0.55 * sc, pz, 1.2 * sc, 0.65 * sc, 0.85 * sc, segs=7, rings=4), tint))
         else:
-            if species in ("purple-blossom", "bang-lang", "lagerstroemia"):
-                target = purple_chunks
+            if group == "purple":
                 lobes = ((0.0, 3.85, 0.0, 1.95, 1.35, 1.95), (-0.85, 3.45, 0.55, 1.35, 1.05, 1.35), (0.85, 3.55, -0.50, 1.35, 1.05, 1.35))
-            elif species in ("flowering-tree", "flamboyant", "crimson-blossom", "blossom-tree"):
-                target = blossom_chunks
-                # Flamboyant umbrella-like wide spreading red canopy
+            elif group == "blossom":
                 lobes = ((0.0, 4.15, 0.0, 2.35, 1.15, 2.35), (-1.10, 3.75, 0.65, 1.55, 0.92, 1.55), (1.10, 3.80, -0.60, 1.55, 0.92, 1.55))
             else:
-                target = green_chunks
                 lobes = ((0.0, 4.10, 0.0, 2.05, 1.45, 2.05), (-0.95, 3.55, 0.55, 1.45, 1.15, 1.45), (0.90, 3.65, -0.55, 1.40, 1.10, 1.40))
             trunk_chunks.append(gb.cylinder_to_mesh_data(px, py, py + 3.1 * sc, pz, 0.25 * sc, 0.16 * sc, segs=6))
             for dx, dy, dz, rx, ry, rz in lobes:
-                target.append(gb.sphere_to_mesh_data(px + dx * sc, py + dy * sc, pz + dz * sc, rx * sc, ry * sc, rz * sc, segs=8, rings=4))
-    return trunk_chunks, green_chunks, blossom_chunks, purple_chunks
+                crown_chunks.append((gb.sphere_to_mesh_data(px + dx * sc, py + dy * sc, pz + dz * sc, rx * sc, ry * sc, rz * sc, segs=8, rings=4), tint))
+    return trunk_chunks, crown_chunks
 
 
 def _build_amenity_curved_meshes(gb: RichGlbBuilder, a: dict) -> tuple[list, list, list] | None:
     """Dựng hình học cong thật cho Mái vòm kính bán cầu 16 múi & Tháp Ánh Sáng tròn."""
     style = str(a.get("style") or "").lower()
-    if style not in ("glass-dome", "light-tower"):
+    if style not in ("glass-dome", "light-tower", "clock-tower", "fountain"):
         return None
     px, py, pz = [float(v) for v in a.get("position_m", [0.0, 0.0, 0.0])]
     w, d, h = [float(v) for v in a.get("size_m", [16.0, 16.0, 7.2])]
@@ -1373,7 +1451,36 @@ def _build_amenity_curved_meshes(gb: RichGlbBuilder, a: dict) -> tuple[list, lis
         rib_boxes.append((px + ex, py + 1.9, pz + ez, 1.4, 3.6, 4.2, yaw_deg))
         s_chunks.append(gb.boxes_to_mesh_data(rib_boxes))
         s_chunks.append(gb.cylinder_to_mesh_data(px, py + dh - 0.15, py + dh + 0.35, pz, 1.4, 0.65, segs=12))
-    else:  # light-tower
+    elif style == "clock-tower":
+        r = max(3.0, min(w, d) * 0.42)
+        th = max(12.0, float(h))
+        s_chunks.append(gb.cylinder_to_mesh_data(px, py, py + 0.45, pz, r * 1.15, r * 1.10, segs=12))
+        s_chunks.append(gb.boxes_to_mesh_data([
+            (px, py + 0.45 + th * 0.5, pz, r * 1.1, th, r * 1.1, yaw_deg),
+            (px, py + th + 0.45 + 0.35, pz, r * 1.3, 0.7, r * 1.3, yaw_deg),
+            (px, py + th + 2.2, pz, r * 0.5, 2.6, r * 0.5, yaw_deg),
+        ]))
+        face_y = py + th - r * 0.55
+        for ai in range(4):
+            ang = yaw_deg + ai * 90.0
+            ox, oz = _rot_xz(r * 0.58, 0.0, ang)
+            flat_x = r * 0.42 if ai % 2 else 0.10
+            flat_z = 0.10 if ai % 2 else r * 0.42
+            c_chunks.append(gb.sphere_to_mesh_data(px + ox, face_y, pz + oz, flat_x, r * 0.42, flat_z, segs=12, rings=6))
+        c_chunks.append(gb.cylinder_to_mesh_data(px, py + th + 3.4, py + th + 4.6, pz, 0.06, 0.06, segs=4))
+    elif style == "fountain":
+        r = max(3.5, min(w, d) * 0.48)
+        s_chunks.append(gb.cylinder_to_mesh_data(px, py, py + 0.42, pz, r * 1.04, r * 1.0, segs=16))
+        w_chunks.append(gb.cylinder_to_mesh_data(px, py + 0.40, py + 0.56, pz, r * 0.86, r * 0.86, segs=16))
+        s_chunks.append(gb.cylinder_to_mesh_data(px, py + 0.42, py + 1.3, pz, r * 0.30, r * 0.22, segs=12))
+        s_chunks.append(gb.cylinder_to_mesh_data(px, py + 1.3, py + 1.55, pz, r * 0.42, r * 0.40, segs=12))
+        w_chunks.append(gb.cylinder_to_mesh_data(px, py + 1.52, py + 1.62, pz, r * 0.36, r * 0.36, segs=12))
+        s_chunks.append(gb.cylinder_to_mesh_data(px, py + 1.55, py + 2.6, pz, r * 0.12, r * 0.08, segs=8))
+        for ji in range(8):
+            jx, jz = _rot_xz(r * 0.56, 0.0, yaw_deg + ji * 45.0)
+            w_chunks.append(gb.cylinder_to_mesh_data(px + jx, py + 0.5, py + 2.4 + (ji % 2) * 0.5, pz + jz, 0.09, 0.04, segs=5))
+        w_chunks.append(gb.cylinder_to_mesh_data(px, py + 2.6, py + 4.2, pz, 0.14, 0.05, segs=6))
+    else:
         r = max(4.5, min(w, d) * 0.48)
         th = max(16.0, float(h))
         # Circular 16-gon fountain terrace + shimmering circular water basin
@@ -1818,7 +1925,7 @@ def _default_behavior_skeleton(cfg: dict, with_preview_media: bool = False) -> d
     return behavior
 
 
-def _build_project_from_behavior(behavior: dict, out_dir: str, cfg: dict | None = None) -> dict[str, list]:
+def _build_project_from_behavior(behavior: dict, out_dir: str, cfg: dict | None = None) -> dict:
     gb = RichGlbBuilder()
     is_example = (behavior.get("meta") or {}).get("kind") == "example"
     tex_px = 128 if is_example else 512
@@ -1855,9 +1962,7 @@ def _build_project_from_behavior(behavior: dict, out_dir: str, cfg: dict | None 
     m_am_accent = gb.material([0.30, 0.64, 0.42, 1.0], roughness=0.78)
     m_plaza = gb.material([0.89, 0.84, 0.75, 1.0], roughness=0.84)
     m_trunk = gb.material([0.42, 0.30, 0.20, 1.0], roughness=0.9)
-    m_crown = gb.material([0.26, 0.60, 0.30, 1.0], roughness=0.85, texture=t_leaf, alpha_mask=True, double_sided=True)
-    m_blossom = gb.material([0.84, 0.28, 0.24, 1.0], roughness=0.80, texture=t_leaf, alpha_mask=True, double_sided=True)
-    m_purple = gb.material([0.72, 0.40, 0.78, 1.0], roughness=0.82, texture=t_leaf, alpha_mask=True, double_sided=True)
+    m_crown = gb.material([1.0, 1.0, 1.0, 1.0], roughness=0.85, texture=t_leaf, alpha_mask=True, double_sided=True)
 
     bounds = behavior["camera"]["constraints"]["bounds_m"]
     gw = bounds["max_x"] - bounds["min_x"]
@@ -1997,7 +2102,16 @@ def _build_project_from_behavior(behavior: dict, out_dir: str, cfg: dict | None 
     if amenity_src or land_water:
         am_s_all, am_w_all, am_c_all = [], [], []
         am_s_raw, am_w_raw, am_c_raw = [], [], []
+        life_s_all, life_c_all = [], []
+        amenity_keys: list[str] = []
         for a_it in amenity_src:
+            if a_it.get("kind") in LIFE_STATIC_KINDS:
+                ls_b, lc_b = _build_life_static_boxes(a_it)
+                life_s_all.extend(ls_b)
+                life_c_all.extend(lc_b)
+                continue
+            if a_it.get("key"):
+                amenity_keys.append(str(a_it["key"]))
             curved = _build_amenity_curved_meshes(gb, a_it)
             if curved is not None:
                 cs, cw, cc = curved
@@ -2038,7 +2152,14 @@ def _build_project_from_behavior(behavior: dict, out_dir: str, cfg: dict | None 
         if am_c_raw:
             am_parts.append((gb.merge_mesh_data(am_c_raw), m_am_accent))
         if am_parts:
-            gb.node_raw_multi_prim("DECOR__amenities", am_parts)
+            gb.node_raw_multi_prim("DECOR__amenities", am_parts, extras={"amenity_keys": amenity_keys})
+        life_parts = []
+        if life_s_all:
+            life_parts.append((gb.boxes_to_mesh_data(life_s_all), m_am_struct))
+        if life_c_all:
+            life_parts.append((gb.boxes_to_mesh_data(life_c_all), m_am_accent))
+        if life_parts:
+            gb.node_raw_multi_prim("DECOR__life_static", life_parts)
         if amenity_src:
             am_aabbs = _build_amenity_pick_aabbs(amenity_src)
             for item in (behavior.get("amenities") or {}).get("items") or []:
@@ -2046,16 +2167,13 @@ def _build_project_from_behavior(behavior: dict, out_dir: str, cfg: dict | None 
                 if k in am_aabbs and not item.get("pick_aabb_m"):
                     item["pick_aabb_m"] = am_aabbs[k]
     if cfg and cfg.get("trees"):
-        t_trunks, t_green, t_blossom, t_purple = _build_tree_meshes(gb, cfg["trees"])
+        t_trunks, t_crowns = _build_tree_meshes(gb, cfg["trees"])
         tree_parts = []
         if t_trunks:
             tree_parts.append((gb.merge_mesh_data(t_trunks), m_trunk))
-        if t_green:
-            tree_parts.append((gb.merge_mesh_data(t_green), m_crown))
-        if t_blossom:
-            tree_parts.append((gb.merge_mesh_data(t_blossom), m_blossom))
-        if t_purple:
-            tree_parts.append((gb.merge_mesh_data(t_purple), m_purple))
+        if t_crowns:
+            crown_data, crown_colors = gb.merge_mesh_data_with_tints(t_crowns)
+            tree_parts.append((crown_data, m_crown, crown_colors))
         if tree_parts:
             gb.node_raw_multi_prim("DECOR__trees", tree_parts)
 
@@ -2138,30 +2256,43 @@ def _build_project_from_behavior(behavior: dict, out_dir: str, cfg: dict | None 
             inner_poly = None
             floor_rim_poly = None
 
+        floor_mesh_cache: dict[tuple, int] = {}
         for f in floors:
             f_base = float(f["base_m"])
             f_h = float(f["height_m"])
-            if bldg_poly and inner_poly and floor_rim_poly:
+            use_poly = bool(bldg_poly and inner_poly and floor_rim_poly)
+            if use_poly:
+                cache_key = ("poly", tuple((round(float(p[0]), 3), round(float(p[1]), 3)) for p in bldg_poly), round(f_h, 3))
+            else:
+                cache_key = ("box", round(cx, 3), round(cz, 3), round(tw, 3), round(td, 3), round(f_h, 3))
+            shared_mesh = floor_mesh_cache.get(cache_key)
+            if shared_mesh is not None:
+                fn = gb._attach_node(f["node"], shared_mesh, visible=False, parent=grp)
+            elif use_poly:
                 ext_chunks = [
-                    gb.polygon_prism_to_mesh_data(bldg_poly, f_base, f_base + f_h, uv_scale=(2.0, 1.0), include_top=False, include_bottom=False),
-                    gb.polygon_prism_to_mesh_data(floor_rim_poly, f_base + f_h - 0.18, f_base + f_h, uv_scale=(1.0, 1.0)),
+                    gb.polygon_prism_to_mesh_data(bldg_poly, 0.0, f_h, uv_scale=(2.0, 1.0), include_top=False, include_bottom=False),
+                    gb.polygon_prism_to_mesh_data(floor_rim_poly, f_h - 0.18, f_h, uv_scale=(1.0, 1.0)),
                 ]
                 slab_h = max(0.25, f_h - 0.18)
-                slab_data = gb.polygon_prism_to_mesh_data(inner_poly, f_base, f_base + slab_h, uv_scale=(1.0, 1.0), top_uv_bounds=poly_top_uv)
+                slab_data = gb.polygon_prism_to_mesh_data(inner_poly, 0.0, slab_h, uv_scale=(1.0, 1.0), top_uv_bounds=poly_top_uv)
                 fn = gb.node_raw_multi_prim(
                     f["node"],
                     [(gb.merge_mesh_data(ext_chunks), m_floor_ext), (slab_data, m_floor_slab)],
                     visible=False,
                     parent=grp,
                 )
+                floor_mesh_cache[cache_key] = gb.nodes[fn]["mesh"]
             else:
-                f_boxes_ext, f_boxes_slab = _build_floor_shell_boxes(cx, cz, tw, td, f_base, f_h)
+                f_boxes_ext, f_boxes_slab = _build_floor_shell_boxes(cx, cz, tw, td, 0.0, f_h)
                 fn = gb.node_multi_prim(
                     f["node"],
                     [(f_boxes_ext, m_floor_ext, (2.0, 1.0), None), (f_boxes_slab, m_floor_slab, (1.0, 1.0), poly_top_uv)],
                     visible=False,
                     parent=grp,
                 )
+                floor_mesh_cache[cache_key] = gb.nodes[fn]["mesh"]
+            if abs(f_base) > 1e-9:
+                gb.nodes[fn]["translation"] = [0.0, round(f_base, 4), 0.0]
             y_top_slab = f_base + f_h - 0.18
             for u in units_by_bf.get((bl["key"], f["key"]), []):
                 ax_info = axes_cfg.get(u["axis"], {})
@@ -2170,10 +2301,10 @@ def _build_project_from_behavior(behavior: dict, out_dir: str, cfg: dict | None 
                 poly_world_beh = ax_b.get("footprint_xz_m")
                 if poly_rel and len(poly_rel) >= 3:
                     poly_world = [(cx + float(p[0]), cz + float(p[1])) for p in poly_rel]
-                    gb.node_flat_polygon(u["node"], poly_world, y_top_slab, m_unit, visible=False, parent=fn)
+                    gb.node_flat_polygon(u["node"], poly_world, y_top_slab - f_base, m_unit, visible=False, parent=fn)
                 elif isinstance(poly_world_beh, list) and len(poly_world_beh) >= 3:
                     poly_world = [(float(p[0]), float(p[1])) for p in poly_world_beh]
-                    gb.node_flat_polygon(u["node"], poly_world, y_top_slab, m_unit, visible=False, parent=fn)
+                    gb.node_flat_polygon(u["node"], poly_world, y_top_slab - f_base, m_unit, visible=False, parent=fn)
                 else:
                     qx, qz = QUADRANT[axes_order.index(u["axis"]) % 4]
                     ux = cx + qx * (tw / 2.0 - UNIT_W / 2.0 - 1.5)
@@ -2184,7 +2315,7 @@ def _build_project_from_behavior(behavior: dict, out_dir: str, cfg: dict | None 
                         (ux + UNIT_W / 2.0, uz + UNIT_W / 2.0),
                         (ux - UNIT_W / 2.0, uz + UNIT_W / 2.0),
                     ]
-                    gb.node_flat_polygon(u["node"], quad, y_top_slab, m_unit, visible=False, parent=fn)
+                    gb.node_flat_polygon(u["node"], quad, y_top_slab - f_base, m_unit, visible=False, parent=fn)
 
     cam_c_proj = (cfg or {}).get("camera_center_m") or [gcx, gcz]
     pcx_proj, pcz_proj = float(cam_c_proj[0]), float(cam_c_proj[1])
@@ -2269,7 +2400,10 @@ def _build_project_from_behavior(behavior: dict, out_dir: str, cfg: dict | None 
 
     proj_path = os.path.join(out_dir, behavior["assets"]["project"]["path"])
     ao_strength = float(((cfg or {}).get("render_style") or {}).get("ao_strength", DEFAULT_AO_STRENGTH)) if isinstance(cfg, dict) else DEFAULT_AO_STRENGTH
-    proj_gltf, proj_bin, _ = vertex_ao.apply_vertex_ao(gb.gltf(generator="proptech-3d-bundle/generate_bundle.py"), bytes(gb.binary), strength=ao_strength)
+    reserved_decor = set(re.findall(r"DECOR__[A-Za-z0-9_-]+", json.dumps(behavior)))
+    batched_gltf, batched_bin, batch_stats = batch_draws.batch_node_primitives(
+        gb.gltf(generator="proptech-3d-bundle/generate_bundle.py"), bytes(gb.binary), reserved_decor)
+    proj_gltf, proj_bin, _ = vertex_ao.apply_vertex_ao(batched_gltf, batched_bin, strength=ao_strength)
     vb.write_glb(proj_path, proj_gltf, proj_bin)
 
     pa = vb.analyze_glb(*vb.read_glb(proj_path))
@@ -2278,7 +2412,7 @@ def _build_project_from_behavior(behavior: dict, out_dir: str, cfg: dict | None 
         info = pa["nodes"].get(u["node"])
         if info and info.get("world_aabb"):
             picks[u["unit_code"]] = info["world_aabb"]
-    return picks
+    return {"picks": picks, "batch_draws": batch_stats}
 
 
 def _poly_overlaps_parcel(poly: list[tuple[float, float]], parcel_xz: list[tuple[float, float]]) -> bool:
@@ -2298,12 +2432,39 @@ def _dist_pt_to_poly_edges(pt: tuple[float, float], poly: list[tuple[float, floa
     return min(_closest_point_on_seg_xz(pt[0], pt[1], poly[i][0], poly[i][1], poly[(i + 1) % n][0], poly[(i + 1) % n][1])[2] for i in range(n))
 
 
-def _build_context_from_behavior(behavior: dict, out_dir: str, osm_ctx: dict | None = None) -> None:
+CONTEXT_ROOF_TINTS = ((184, 92, 77), (140, 140, 148), (204, 184, 148), (102, 128, 107))
+DISSOLVE_LIMIT_DEG = 6.0
+
+
+def _context_roof_tint(cx: float, cz: float) -> tuple[int, int, int]:
+    return CONTEXT_ROOF_TINTS[int(round(abs(cx * 7.0 + cz * 13.0))) % len(CONTEXT_ROOF_TINTS)]
+
+
+def _dissolve_collinear_xz(poly: list[tuple[float, float]], limit_deg: float = DISSOLVE_LIMIT_DEG) -> list[tuple[float, float]]:
+    pts = list(poly)
+    changed = True
+    while changed and len(pts) > 3:
+        changed = False
+        for i in range(len(pts)):
+            x0, z0 = pts[i - 1]
+            x1, z1 = pts[i]
+            x2, z2 = pts[(i + 1) % len(pts)]
+            a0 = math.atan2(z1 - z0, x1 - x0)
+            a1 = math.atan2(z2 - z1, x2 - x1)
+            turn = abs((math.degrees(a1 - a0) + 180.0) % 360.0 - 180.0)
+            if turn < limit_deg or math.hypot(x1 - x0, z1 - z0) < 0.05:
+                pts.pop(i)
+                changed = True
+                break
+    return pts
+
+
+def _build_context_from_behavior(behavior: dict, out_dir: str, osm_ctx: dict | None = None) -> dict | None:
     if not behavior["assets"].get("context"):
-        return
+        return None
     gb = RichGlbBuilder()
     m_bld = gb.material([0.84, 0.85, 0.88, 1.0], roughness=0.88)
-    m_roof = gb.material([0.62, 0.53, 0.49, 1.0], roughness=0.84)
+    m_roof = gb.material([1.0, 1.0, 1.0, 1.0], roughness=0.84)
     m_road = gb.material([0.45, 0.47, 0.51, 1.0], roughness=0.95)
     m_rail = gb.material([0.38, 0.36, 0.35, 1.0], roughness=0.85)
     m_water = gb.material([0.32, 0.63, 0.86, 1.0], roughness=0.22)
@@ -2457,11 +2618,11 @@ def _build_context_from_behavior(behavior: dict, out_dir: str, osm_ctx: dict | N
                 cand_blds.append((d_b, bcx, bcz, poly, float(b.get("height_m", 11.5))))
         cand_blds.sort(key=lambda it: it[0])
         for _, bcx, bcz, poly, h in cand_blds[:180]:
-            ccw_poly = _ensure_ccw_xz(poly[:16])
+            ccw_poly = _ensure_ccw_xz(_dissolve_collinear_xz(poly)[:16])
             bld_wall_chunks.append(gb.polygon_prism_to_mesh_data(ccw_poly, 0.0, h))
             cap_poly = _offset_polygon_outward(ccw_poly, -0.35 if h > 16.0 else 0.25)
             if len(cap_poly) >= 3:
-                bld_roof_chunks.append(gb.polygon_prism_to_mesh_data(cap_poly, h, h + (0.55 if h > 16.0 else 0.85)))
+                bld_roof_chunks.append((gb.polygon_prism_to_mesh_data(cap_poly, h, h + (0.55 if h > 16.0 else 0.85)), _context_roof_tint(bcx, bcz)))
             xs_b = [p[0] for p in poly]
             zs_b = [p[1] for p in poly]
             mark_disc(bcx, bcz, max(6.0, max(max(xs_b) - min(xs_b), max(zs_b) - min(zs_b)) * 0.52))
@@ -2516,10 +2677,10 @@ def _build_context_from_behavior(behavior: dict, out_dir: str, osm_ctx: dict | N
                             hd_lot = 10.6 + (seed % 3) * 1.1
                             hh_lot = 7.4 + (seed % 4) * 1.8
                             infill_walls.append((round(hx, 2), round(hh_lot * 0.5, 2), round(hz, 2), hw_lot, hh_lot, hd_lot, yaw_r))
-                            bld_roof_chunks.append(gb.pitched_roof_to_mesh_data(
+                            bld_roof_chunks.append((gb.pitched_roof_to_mesh_data(
                                 round(hx, 2), hh_lot, round(hz, 2), hw_lot + 0.35, 1.55, hd_lot + 0.35,
                                 yaw_deg=yaw_r, ridge_x_ratio=0.78 if (seed % 2 == 0) else 0.45, ridge_z_ratio=0.10,
-                            ))
+                            ), _context_roof_tint(hx, hz)))
                             mark_disc(hx, hz, 6.2)
                             infill_count += 1
                         s_cur += step_house
@@ -2538,7 +2699,7 @@ def _build_context_from_behavior(behavior: dict, out_dir: str, osm_ctx: dict | N
             hh = 8.0 + (i % 4) * 2.4
             yaw_f = round(math.degrees(ang) + 90.0, 2)
             fb_walls.append((hx, hh * 0.5, hz, 7.5, hh, 12.0, yaw_f))
-            bld_roof_chunks.append(gb.pitched_roof_to_mesh_data(hx, hh, hz, 7.9, 1.7, 12.4, yaw_deg=yaw_f))
+            bld_roof_chunks.append((gb.pitched_roof_to_mesh_data(hx, hh, hz, 7.9, 1.7, 12.4, yaw_deg=yaw_f), CONTEXT_ROOF_TINTS[i % len(CONTEXT_ROOF_TINTS)]))
             ctx_trees.append({"species": "shade-broadleaf", "position_m": [round(pcx + math.cos(ang) * (r - 12.0), 2), 0.0, round(pcz + math.sin(ang) * (r - 12.0), 2)], "scale": 1.0})
         bld_wall_chunks.append(gb.boxes_to_mesh_data(fb_walls))
         road_boxes = [
@@ -2549,7 +2710,8 @@ def _build_context_from_behavior(behavior: dict, out_dir: str, osm_ctx: dict | N
     if bld_wall_chunks:
         parts_bld = [(gb.merge_mesh_data(bld_wall_chunks), m_bld)]
         if bld_roof_chunks:
-            parts_bld.append((gb.merge_mesh_data(bld_roof_chunks), m_roof))
+            roof_data, roof_colors = gb.merge_mesh_data_with_tints(bld_roof_chunks)
+            parts_bld.append((roof_data, m_roof, roof_colors))
         gb.node_raw_multi_prim("CONTEXT__buildings", parts_bld, extras={"layer": "surrounding_buildings"})
     if road_boxes:
         gb.node_boxes_uv("CONTEXT__roads", road_boxes, m_road)
@@ -2564,7 +2726,10 @@ def _build_context_from_behavior(behavior: dict, out_dir: str, osm_ctx: dict | N
         trunks_c, crowns_c = _build_tree_boxes(ctx_trees[:tree_cap])
         if trunks_c or crowns_c:
             gb.node_multi_prim("CONTEXT__trees", [(trunks_c, m_trunk, (1, 1), None), (crowns_c, m_crown, (1, 1), None)])
-    gb.write(os.path.join(out_dir, behavior["assets"]["context"]["path"]))
+    ctx_gltf, ctx_bin, ctx_stats = batch_draws.batch_node_primitives(
+        gb.gltf(generator="proptech-3d-bundle/generate_bundle.py"), bytes(gb.binary), set())
+    vb.write_glb(os.path.join(out_dir, behavior["assets"]["context"]["path"]), ctx_gltf, ctx_bin)
+    return ctx_stats
 
 
 def _ensure_supporting_images(behavior: dict, out_dir: str) -> list[str]:
@@ -2606,8 +2771,9 @@ def finalize_bundle(
     os.makedirs(out_dir, exist_ok=True)
     if not with_preview_media:
         _strip_preview_media_refs(behavior)
-    picks = _build_project_from_behavior(behavior, out_dir, cfg=cfg)
-    _build_context_from_behavior(behavior, out_dir, osm_ctx=osm_ctx)
+    project_build = _build_project_from_behavior(behavior, out_dir, cfg=cfg)
+    picks = project_build["picks"]
+    batch_context = _build_context_from_behavior(behavior, out_dir, osm_ctx=osm_ctx)
 
     for u in behavior["units"]:
         if u["unit_code"] in picks:
@@ -2643,6 +2809,9 @@ def finalize_bundle(
         "building_count": len(behavior.get("buildings", [])),
         "zone_count": len(behavior.get("zones", [])),
         "created_images": created_imgs,
+        "blender_version": None,
+        "batch_draws": project_build["batch_draws"],
+        "batch_draws_context": batch_context,
         "measurements": rep.measurements,
         "zip_file": f"{slug}-bundle.zip",
         "zip_files": zip_res.get("files", []),
