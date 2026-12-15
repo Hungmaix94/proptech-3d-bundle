@@ -9,6 +9,8 @@ import sys
 import tempfile
 import unittest
 
+import pytest
+
 SKILL_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 SCRIPTS_DIR = os.path.join(SKILL_DIR, "scripts")
 if SCRIPTS_DIR not in sys.path:
@@ -210,8 +212,9 @@ class TestGateReturnSaR1(unittest.TestCase):
         with open(os.path.join(bundle_ok, "build-report.json"), encoding="utf-8") as fh:
             self.assertEqual(json.load(fh)["warnings"], [])
 
-    @unittest.skipUnless(blender_build_bundle.resolve_blender_bin(), "cần Blender thật")
     def test_p1_1_real_blender_keeps_tree_species_tint(self):
+        if not blender_build_bundle.resolve_blender_bin():
+            pytest.skip("cần Blender thật (D-7)")
         out = self._generate_tree_bundle()
         project = os.path.join(out, "project.glb")
         expected = _tree_mask_tint(project)
