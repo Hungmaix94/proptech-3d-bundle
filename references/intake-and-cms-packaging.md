@@ -34,6 +34,7 @@ Outputs (written atomically via `.tmp` + `os.replace`): `project.json`, `units.j
 ## 3. Georeference & Overlay Audit
 
 - Match scale and street azimuth from real lot areas, CAD masterplans (`site_plan.json` in `<intake_dir>`), or automatic OSM frontage alignment (`parcel_polygon_m` + rotated `ZONE__*` / `UNIT__*` strips); verify centroid drift `<= 2.0m`, 2D polygon IoU `>= 0.85`, and zero overlap with adjacent `trunk`/`primary` highways (`OUTPUT_PARCEL_CROSSES_TRUNK_ROAD`).
+- `site_plan.json` may carry `buildings_layout` keyed by tower key to override `label`, `center_m`, `footprint_xz_m`, `focus_camera`, `floors[]` (`key/label/base_m/height_m` + alias `unit_floor`) and `axes[]` (`key/label/footprint_xz_m/floor_keys/look_direction_deg/view_anchor` + alias list `unit_axis`); unit `floor`/`axis` values are remapped through those aliases, and `map_base.ground_corners_lnglat` follows `ground_uv_corners_m` when present.
 - Extrude `DECOR__ground` cleanly along `parcel_polygon_m` (`< 2%` white pixels in 8px border) and ensure `map_base.ground_corners_lnglat` matches `DECOR__ground` within `0.5m`.
 
 ## 4. Generating & Packaging `<slug>-bundle.zip` for your CMS

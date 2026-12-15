@@ -1599,6 +1599,12 @@ def _default_behavior_skeleton(cfg: dict, with_preview_media: bool = False) -> d
         g_min_x, g_max_x = float(bounds["min_x"]), float(bounds["max_x"])
         g_min_z, g_max_z = float(bounds["min_z"]), float(bounds["max_z"])
         default_cam_cx, default_cam_cz = 0.0, 0.0
+    ground_uv_corners_m = cfg.get("ground_uv_corners_m")
+    if isinstance(ground_uv_corners_m, list) and len(ground_uv_corners_m) == 4:
+        u_xs = [float(p[0]) for p in ground_uv_corners_m]
+        u_zs = [float(p[1]) for p in ground_uv_corners_m]
+        g_min_x, g_max_x = min(u_xs), max(u_xs)
+        g_min_z, g_max_z = min(u_zs), max(u_zs)
     cam_center = cfg.get("camera_center_m") or [default_cam_cx, default_cam_cz]
     pcx, pcz = round(float(cam_center[0]), 2), round(float(cam_center[1]), 2)
     # Đảm bảo thứ tự NW, NE, SE, SW khớp corners_m của DECOR__ground
