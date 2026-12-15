@@ -43,6 +43,11 @@ Node names MUST match `^[A-Za-z0-9_-]+$` (`__` separator; `GLTFLoader` strips `:
 | `lot:<CODE>` | `UNIT__<CODE>` + `units[].unit_code` |
 | `ctx:*` | `CONTEXT__*` inside `context.glb` |
 
+### Highrise Facade Detail Keys (v2.3.1)
+- `highrise_facade` (global, merged with `buildings_layout.<key>.facade`): `ribbon_every_floors`, `balcony_glass`, `piers`, `crown_floors`, `mast_m`, `bay_w_m`, `tile_bays`/`tile_floors` (facade texture tile = `tile_bays × bay_w_m` m wide, `tile_floors × floor_h` m tall, aligned to the first floor base so window rows sit above the balcony rail), `ribbon_rgb`, `ledge_rgb`. Node `BLDG__<key>__SHELL` = facade (textured) + ribbon/ledge/rail posts (plain) + balcony glass (`BLEND`); `DECOR__rooftop_<key>` is a child of `BLDG__<key>` with extras `layer=tower_rooftop`.
+- `podium_blocks_m[]` `{key,label,center_m,size_m:[w,d,h],yaw_deg}` → `DECOR__podium_base` (extras `layer=podium`). `decor_buildings_m[]` `[cx,0,cz,len,h,depth,yaw]` → `DECOR__site_mass` (extras `layer=site_mass`, never merged into `DECOR__batched`).
+- Winding rule: every side face of `polygon_prism_to_mesh_data`/boxes winds CCW toward its stored normal (front face outward). `tests/test_mesh_winding.py` locks it; a reversed facade is back-face culled and the tower renders dark and unlit at night.
+
 ## 3. Budgets & Performance Quality Tiers
 
 | Metric | `project.glb` | `context.glb` | Combined Limit |

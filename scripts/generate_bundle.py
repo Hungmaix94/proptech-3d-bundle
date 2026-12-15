@@ -737,7 +737,7 @@ class RichGlbBuilder(vb.GlbBuilder):
             positions.extend([(x0, y0, z0), (x1, y0, z1), (x1, y1, z1), (x0, y1, z0)])
             normals.extend([(nx, 0.0, nz)] * 4)
             uvs.extend([(u0, 0.0), (u1, 0.0), (u1, uv_scale[1]), (u0, uv_scale[1])])
-            indices.extend([base, base + 1, base + 2, base, base + 2, base + 3])
+            indices.extend([base, base + 2, base + 1, base, base + 3, base + 2])
         tris = _triangulate_polygon_2d(pts)
         if include_top and tris:
             base = len(positions)

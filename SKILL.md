@@ -33,6 +33,8 @@ Quy tắc v2.0: `fetch_project_inputs.py` tải ảnh vào `media/`; AI xem ản
 
 Quy tắc v2.3: Blender pass tùy chọn `python3 scripts/blender_build_bundle.py --bundle <out_dir>` (tìm `PROPTECH_BLENDER_BIN`, PATH, `/Applications/Blender.app`); `blender_postprocess.py` khôi phục tên, extras, ảnh, mesh gốc (giữ `COLOR_0` cây), xóa `extensions`, AO chỉ nướng lại `__SHELL`/`__MASS`; `batch_draws.py` gộp lệnh vẽ `<= 42`; validator thêm mã `GLB_NORMAL_WITHOUT_TANGENT`.
 
+Quy tắc v2.3.1 (cao tầng chi tiết): `site_plan.json` thêm `highrise_facade` (`ribbon_every_floors`, `balcony_glass`, `piers`, `crown_floors`, `mast_m`, `bay_w_m`, `tile_bays 3` × `tile_floors 2` → ô texture facade khớp đáy tầng thật, texel `>= 64 px/m`, cột lan can mỗi bay), `rooftop`/`facade` từng tòa trong `buildings_layout`, `podium_blocks_m` (`DECOR__podium_base` kính BLEND + đế đá), `decor_buildings_m` dãy nhà phố (`DECOR__site_mass`, extras `layer=site_mass`), `use_ground_plan_roads`; có `ground_plan_image` thì KHÔNG dựng đường chữ thập mặc định. Mặt bên mọi lăng trụ quấn thuận pháp tuyến (test `test_mesh_winding.py`), nếu ngược sẽ bị cull → tháp tối, không sáng đèn.
+
 ## Output Contract (A1 Core 3-File Bundle)
 
 All 3D textures are embedded in `project.glb`; the zip holds ONLY 3 files:
