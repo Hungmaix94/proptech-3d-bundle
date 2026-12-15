@@ -43,12 +43,18 @@ Node names MUST match `^[A-Za-z0-9_-]+$` (`__` separator; `GLTFLoader` strips `:
 | `lot:<CODE>` | `UNIT__<CODE>` + `units[].unit_code` |
 | `ctx:*` | `CONTEXT__*` inside `context.glb` |
 
+### Highrise Facade Detail Keys (v2.3.1)
+- `highrise_facade` (global, merged with `buildings_layout.<key>.facade`): `ribbon_every_floors`, `balcony_glass`, `piers`, `crown_floors`, `mast_m`, `bay_w_m`, `tile_bays`/`tile_floors` (facade texture tile = `tile_bays × bay_w_m` m wide, `tile_floors × floor_h` m tall, aligned to the first floor base so window rows sit above the balcony rail), `ribbon_rgb`, `ledge_rgb`. Node `BLDG__<key>__SHELL` = facade (textured) + ribbon/ledge/rail posts (plain) + balcony glass (`BLEND`); `DECOR__rooftop_<key>` is a child of `BLDG__<key>` with extras `layer=tower_rooftop`.
+- `podium_blocks_m[]` `{key,label,center_m,size_m:[w,d,h],yaw_deg}` → `DECOR__podium_base` (extras `layer=podium`). `decor_buildings_m[]` `[cx,0,cz,len,h,depth,yaw]` → `DECOR__site_mass` (extras `layer=site_mass`, never merged into `DECOR__batched`).
+- Winding rule: every side face of `polygon_prism_to_mesh_data`/boxes winds CCW toward its stored normal (front face outward). `tests/test_mesh_winding.py` locks it; a reversed facade is back-face culled and the tower renders dark and unlit at night.
+
 ## 3. Budgets & Performance Quality Tiers
 
 | Metric | `project.glb` | `context.glb` | Combined Limit |
 |---|---|---|---|
 | Triangles (including hidden nodes) | `<= 150,000` | `<= 50,000` | `<= 200,000` |
 | Binary size | `<= 12 MB` | `<= 3 MB` | CMS zip `<= 30 MB` |
+| `project.glb` 12 MB split (v2.3) | `8,5` MiB geometry + `1,5` MiB images + `0,6` MiB JSON/accessors + `1,4` MiB reserve | - | a material with `normalTexture` needs `TANGENT` on its primitive (`GLB_NORMAL_WITHOUT_TANGENT`) |
 | Vertex AO `COLOR_0` (u8 VEC4, alpha 255) | on `BLDG__*`, `DECOR__*`, `ZONE__*__MASS`; never on `UNIT__`/`FLOOR__` | - | no `TEXCOORD_1`, no baked AO image |
 | PBR maps | `metallicRoughnessTexture` + `normalTexture` (+`TANGENT` f32 VEC4) + `emissiveTexture` on shells; opaque maps JPEG 4:4:4 q >= 90, PNG only with alpha; shell texel density `>= 64 px/m` | OPAQUE materials (no all-BLEND) | `DECOR__trees` alphaMode `MASK` |
 | Visible draw calls at overview | - | - | `<= 50` |

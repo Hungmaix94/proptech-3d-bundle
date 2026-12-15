@@ -1,6 +1,6 @@
 ---
 name: proptech-3d-bundle
-version: 2.2.0
+version: 2.3.0
 license: MIT
 description: Use when creating, normalizing, packaging, or validating 3D real-estate bundles (project.glb, context.glb, behavior.json, CMS zip), 3D amenities, floor hover/cut interactions, sky, foliage, and WebGL tiers for PropTech Web and Flutter native. Kích hoạt khi tạo mô hình 3D dự án, tiện ích nội khu, hover/cắt tầng, đóng gói zip CMS hoặc lint đầu vào/đầu ra gói 3D.
 ---
@@ -9,12 +9,12 @@ description: Use when creating, normalizing, packaging, or validating 3D real-es
 
 ## Hướng dẫn nhanh (Tiếng Việt)
 
-Sinh, đóng gói và kiểm định gói 3D bất động sản dùng chung cho Web (Three.js + MapLibre) và Flutter native (`flutter_scene 0.24.6` trên Flutter GPU, không dùng WebView).
+Sinh, đóng gói, kiểm định gói 3D bất động sản dùng chung cho Web (Three.js + MapLibre) và Flutter native (`flutter_scene 0.24.6` trên Flutter GPU, không WebView).
 
 | Tệp trong `<slug>-bundle.zip` | Nội dung | Giới hạn |
 |---|---|---|
 | `behavior.json` | Gốc địa lý, camera, tòa/tầng/trục (`footprint_xz_m`), căn, nắng, tiện ích (`focus_camera`, `pick_aabb_m`) | Schema `1.1`, không ảnh rời, không giá/trạng thái |
-| `project.glb` | Mô hình dự án (hỗ trợ biên dạng tòa cong/đa giác + viền ngoài), texture nhúng sẵn | 150.000 tam giác, 12 MB |
+| `project.glb` | Mô hình dự án (tòa cong/đa giác + viền ngoài), texture nhúng | 150.000 tam giác, 12 MB |
 | `context.glb` | Nhà, đường, nước, công viên xung quanh | 50.000 tam giác, 3 MB |
 
 Quy trình bắt buộc (đọc `GET` từ Production API, chỉ tải `.zip` thử nghiệm lên Dev/Staging/Local; mỗi bước thoát mã 0):
@@ -27,9 +27,13 @@ python3 scripts/package_cms_zip.py <out_dir>
 python3 scripts/lint_io.py output <out_dir> --input <intake_dir> --strict
 ```
 
-Mỗi phát hiện của `lint_io.py` có `agent_fix_hint` (`INPUT_NON_PROD_SOURCE`, `INPUT_COORD_LOW_PRECISION`, `OUTPUT_PARCEL_CROSSES_TRUNK_ROAD`, `OUTPUT_CONTEXT_SYNTHETIC_SLAB`, `OUTPUT_LOWRISE_UNIT_CAMERA_MISSING`); thiếu dữ liệu có `ask_user_prompt`: hỏi người dùng, không tự bịa. Hỗ trợ `--fix` cho metadata tất định.
+Mỗi phát hiện của `lint_io.py` có `agent_fix_hint` (`INPUT_NON_PROD_SOURCE`, `OUTPUT_PARCEL_CROSSES_TRUNK_ROAD`, `OUTPUT_LOWRISE_UNIT_CAMERA_MISSING`); thiếu dữ liệu có `ask_user_prompt`: hỏi người dùng, không tự bịa. `--fix` sửa metadata tất định.
 
-Quy tắc v2.0: `fetch_project_inputs.py` tải ảnh phối cảnh và mặt bằng vào `media/`; AI xem ảnh rồi ghi `site_plan.json` (`architecture_style` bảng màu thật, `ground_plan_image` + `ground_uv_corners_m` dán ảnh mặt bằng cắt sạch lên `DECOR__ground`, `contiguous_rows` nhà sát tường, `units_placement_m` bám pin `map.json`, `decor_houses_m`, `glass-dome`/`light-tower`, cây 4 tông); node `[A-Za-z0-9_-]` nối `__`; ẩn `FLOOR__`, `UNIT__`; <= 50 draw call; camera thấp tầng hướng ra quảng trường; trục cao tầng có `footprint_xz_m` + `floor_keys`. Viewer v2.0: giữ nhà sạch kiến trúc, tô tấm nền mảnh chân móng + sáng viền khi chọn; tải 2 chặng (`project.glb` trước, `context.glb` sau).
+Quy tắc v2.0: `fetch_project_inputs.py` tải ảnh vào `media/`; AI xem ảnh rồi ghi `site_plan.json` (`architecture_style` bảng màu thật, `ground_plan_image` + `ground_uv_corners_m` dán mặt bằng lên `DECOR__ground`, `contiguous_rows`, `units_placement_m` bám pin `map.json`, `decor_houses_m`, `glass-dome`/`light-tower`, cây 4 tông); node `[A-Za-z0-9_-]` nối `__`; ẩn `FLOOR__`, `UNIT__`; camera thấp tầng hướng ra quảng trường; trục cao tầng có `footprint_xz_m` + `floor_keys`. 
+
+Quy tắc v2.3: Blender pass tùy chọn `python3 scripts/blender_build_bundle.py --bundle <out_dir>`; `blender_postprocess.py` khôi phục tên, extras, ảnh, mesh gốc (giữ `COLOR_0` cây), xóa `extensions`, AO chỉ nướng lại `__SHELL`/`__MASS`; `batch_draws.py` gộp lệnh vẽ `<= 42`; validator thêm mã `GLB_NORMAL_WITHOUT_TANGENT`.
+
+v2.3.1: `highrise_facade`/`podium_blocks_m`/`decor_buildings_m` + luật quấn mặt bên: `references/glb-conventions.md`.
 
 ## Output Contract (A1 Core 3-File Bundle)
 

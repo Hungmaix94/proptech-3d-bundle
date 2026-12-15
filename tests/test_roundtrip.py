@@ -118,6 +118,81 @@ class TestRoundtrip(unittest.TestCase):
         self.assertEqual(res["validation_report"]["measurements"]["total"]["draw_calls_visible"],
                          res["build_report"]["measurements"]["total"]["draw_calls_visible"])
 
+    def _color0_rows(self, gltf, binary, prim):
+        acc = gltf["accessors"][prim["attributes"]["COLOR_0"]]
+        off = gltf["bufferViews"][acc["bufferView"]].get("byteOffset", 0)
+        return [struct.unpack_from("<BBBB", binary, off + 4 * i) for i in range(acc["count"])]
+
+    def test_v23_draw_budget_tree_tint_and_floor_mesh_share(self):
+        cfg = lint_io_selfcheck.good_highrise_cfg()
+        cfg["trees"] = [
+            {"position_m": [24.0, 0.0, -26.0], "species": "shade-broadleaf", "scale": 1.0},
+            {"position_m": [-26.0, 0.0, -24.0], "species": "blossom-tree", "scale": 0.9},
+            {"position_m": [30.0, 0.0, 30.0], "species": "coastal-palm", "scale": 1.0},
+            {"position_m": [-30.0, 0.0, 30.0], "species": "purple-blossom", "scale": 1.0},
+            {"position_m": [-34.0, 0.0, 34.0], "species": "mountain-conifer", "scale": 1.0},
+        ]
+        res, out = self._generate(cfg, "v23-hi")
+        total = res["validation_report"]["measurements"]["total"]
+        self.assertLessEqual(total["draw_calls_visible"], 42)
+        self.assertGreaterEqual(total["draw_calls_headroom"], 8)
+        self.assertIn("batch_draws", res["build_report"])
+        self.assertLess(res["build_report"]["batch_draws"]["primitives_after"], res["build_report"]["batch_draws"]["primitives_before"])
+        gltf, binary, _ = vb.read_glb(os.path.join(out, "project.glb"))
+        tree_prims = [p for n, p in _prims(gltf, "DECOR__trees")]
+        self.assertEqual(len(tree_prims), 2)
+        crown = [p for p in tree_prims if gltf["materials"][p["material"]].get("alphaMode") == "MASK"]
+        self.assertEqual(len(crown), 1)
+        rows = self._color0_rows(gltf, binary, crown[0])
+        tints = {(r // 16, g // 16, b // 16) for r, g, b, _ in rows}
+        self.assertGreaterEqual(len(tints), 4)
+        self.assertTrue(any(r > g for r, g, _, _ in rows))
+        self.assertTrue(any(g > r for r, g, _, _ in rows))
+        floors = [(n, node) for node in gltf["nodes"] for n in [node.get("name", "")] if n.startswith("FLOOR__") and "mesh" in node]
+        self.assertGreaterEqual(len(floors), 4)
+        self.assertLess(len({node["mesh"] for _, node in floors}), len(floors))
+        for _, node in floors:
+            self.assertIs(node["extras"]["visible"], False)
+        an = vb.analyze_glb(gltf, binary, len(binary))
+        aabbs = [an["nodes"][n]["world_aabb"] for n, _ in floors]
+        self.assertEqual(len({tuple(round(v, 2) for v in a[0] + a[1]) for a in aabbs}), len(aabbs))
+        for mesh in gltf["meshes"]:
+            for prim in mesh["primitives"]:
+                self.assertEqual("TANGENT" in prim["attributes"], "normalTexture" in gltf["materials"][prim["material"]])
+                if gltf["accessors"][prim["attributes"]["POSITION"]]["count"] <= 65535:
+                    self.assertEqual(gltf["accessors"][prim["indices"]]["componentType"], 5123)
+        _, out2 = self._generate(cfg, "v23-hi-2")
+        self.assertEqual(_sha(os.path.join(out, "project.glb")), _sha(os.path.join(out2, "project.glb")))
+        self.assertEqual(_sha(os.path.join(out, "context.glb")), _sha(os.path.join(out2, "context.glb")))
+        res_lo, _ = self._generate(lint_io_selfcheck.good_lowrise_cfg(), "v23-lo")
+        self.assertLessEqual(res_lo["validation_report"]["measurements"]["total"]["draw_calls_visible"], 42)
+
+    def test_v23_amenity_styles_and_context_roofs(self):
+        cfg = lint_io_selfcheck.good_highrise_cfg()
+        cfg["amenities"] = list(cfg.get("amenities") or []) + [
+            {"key": "clock", "label": "Tháp đồng hồ", "kind": "park-plaza", "style": "clock-tower", "position_m": [40.0, 0.0, 40.0], "size_m": [8.0, 8.0]},
+            {"key": "fountain", "label": "Đài phun nhạc nước", "kind": "park-plaza", "style": "fountain", "position_m": [-40.0, 0.0, 40.0], "size_m": [14.0, 14.0]},
+            {"key": "lamps", "label": "Đèn đường", "kind": "street-lamps", "position_m": [0.0, 0.0, 44.0], "size_m": [60.0, 4.0]},
+            {"key": "benches", "label": "Ghế và xe", "kind": "street-life", "position_m": [0.0, 0.0, -44.0], "size_m": [40.0, 6.0]},
+        ]
+        res, out = self._generate(cfg, "v23-am")
+        gltf, binary, _ = vb.read_glb(os.path.join(out, "project.glb"))
+        names = [n.get("name") for n in gltf["nodes"]]
+        self.assertIn("DECOR__amenities", names)
+        self.assertIn("DECOR__life_static", names)
+        node = next(n for n in gltf["nodes"] if n.get("name") == "DECOR__amenities")
+        self.assertTrue({"clock", "fountain"} <= set(node["extras"]["amenity_keys"]))
+        self.assertLessEqual(res["validation_report"]["measurements"]["total"]["draw_calls_visible"], 42)
+        ctx, cbin, _ = vb.read_glb(os.path.join(out, "context.glb"))
+        bld = next(n for n in ctx["nodes"] if n.get("name") == "CONTEXT__buildings")
+        prims = ctx["meshes"][bld["mesh"]]["primitives"]
+        self.assertLessEqual(len(prims), 2)
+        roof_prims = [p for p in prims if "COLOR_0" in p["attributes"]]
+        self.assertTrue(roof_prims)
+        rows = self._color0_rows(ctx, cbin, roof_prims[0])
+        self.assertGreaterEqual(len({(r // 24, g // 24, b // 24) for r, g, b, _ in rows}), 3)
+        self.assertLessEqual(len(ctx["materials"]), 8)
+
 
 if __name__ == "__main__":
     unittest.main()

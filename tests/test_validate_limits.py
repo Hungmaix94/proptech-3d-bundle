@@ -12,6 +12,7 @@ if SCRIPTS_DIR not in sys.path:
 
 import generate_bundle
 import lint_io_selfcheck
+import material_recipes
 import validate_bundle as vb
 
 EXAMPLE_HIGHRISE = os.path.join(SKILL_DIR, "references", "example-highrise")
@@ -112,6 +113,65 @@ class TestValidateLimits(unittest.TestCase):
         self.assertNotIn("`mid`", conv)
         self.assertNotIn("GTAO", conv.split("## Roadmap")[0] if "## Roadmap" in conv else conv)
         self.assertTrue(os.path.isfile(os.path.join(SKILL_DIR, "references", "photoreal-material-recipes.md")))
+
+    def test_normal_without_tangent_and_image_budget(self):
+        self.assertEqual(vb.BUDGET["image_total_bytes"], int(1.5 * 1024 * 1024))
+        d = self._example("no-tangent")
+        path = os.path.join(d, "project.glb")
+        gltf, binary, _ = vb.read_glb(path)
+        stripped = 0
+        for mesh in gltf["meshes"]:
+            for prim in mesh["primitives"]:
+                if "normalTexture" in gltf["materials"][prim["material"]] and "TANGENT" in prim["attributes"]:
+                    prim["attributes"].pop("TANGENT")
+                    stripped += 1
+        self.assertGreaterEqual(stripped, 1)
+        vb.write_glb(path, gltf, binary)
+        vb._refresh_assets(d)
+        rep = vb.validate_bundle(os.path.join(d, "behavior.json"))
+        self.assertIn("GLB_NORMAL_WITHOUT_TANGENT", [f["code"] for f in rep.errors])
+        clean = vb.validate_bundle(os.path.join(self._example("clean"), "behavior.json"))
+        self.assertNotIn("GLB_NORMAL_WITHOUT_TANGENT", clean.codes())
+        d2 = self._example("big-image")
+        path2 = os.path.join(d2, "project.glb")
+        gltf2, binary2, _ = vb.read_glb(path2)
+        big = material_recipes.encode_png(1024, 1024, bytes(os.urandom(1024 * 1024 * 3)), 3)
+        self.assertGreater(len(big), vb.BUDGET["image_total_bytes"])
+        while len(binary2) % 4:
+            binary2 += b"\x00"
+        gltf2["bufferViews"].append({"buffer": 0, "byteOffset": len(binary2), "byteLength": len(big)})
+        binary2 += big
+        gltf2["buffers"] = [{"byteLength": len(binary2)}]
+        gltf2["images"].append({"mimeType": "image/png", "bufferView": len(gltf2["bufferViews"]) - 1})
+        vb.write_glb(path2, gltf2, binary2)
+        vb._refresh_assets(d2)
+        rep2 = vb.validate_bundle(os.path.join(d2, "behavior.json"))
+        self.assertIn("BUDGET_IMAGE_BYTES", rep2.codes())
+        with open(os.path.join(SCRIPTS_DIR, "validate_bundle.py"), encoding="utf-8") as fh:
+            src = fh.read()
+        self.assertIn('case("p4_normal_without_tangent", ["GLB_NORMAL_WITHOUT_TANGENT"])', src)
+
+    def test_build_report_declares_blender_version_and_budget_split_docs(self):
+        cfg_path = os.path.join(self.tmp, "cfg-bv.json")
+        with open(cfg_path, "w", encoding="utf-8") as fh:
+            json.dump(lint_io_selfcheck.good_highrise_cfg(), fh)
+        res = generate_bundle.generate_from_config(cfg_path, os.path.join(self.tmp, "gen-bv"))
+        self.assertTrue(res["ok"], res["validation_report"])
+        self.assertIn("blender_version", res["build_report"])
+        self.assertIsNone(res["build_report"]["blender_version"])
+        self.assertIn("batch_draws", res["build_report"])
+        self.assertLessEqual(res["build_report"]["measurements"]["project"]["image_bytes"], vb.BUDGET["image_total_bytes"])
+        with open(os.path.join(SKILL_DIR, "references", "glb-conventions.md"), encoding="utf-8") as fh:
+            conv = fh.read()
+        self.assertIn("8,5", conv)
+        self.assertIn("1,5", conv)
+        self.assertIn("0,6", conv)
+        self.assertIn("1,4", conv)
+        self.assertIn("GLB_NORMAL_WITHOUT_TANGENT", conv)
+        with open(os.path.join(SKILL_DIR, "references", "blender-geometry-nodes.md"), encoding="utf-8") as fh:
+            bgn = fh.read()
+        self.assertIn("PROPTECH_BLENDER_BIN", bgn)
+        self.assertIn("/Applications/Blender.app/Contents/MacOS/Blender", bgn)
 
 
 if __name__ == "__main__":

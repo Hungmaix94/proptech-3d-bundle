@@ -254,8 +254,27 @@ def _node_hidden(gltf: dict, idx: int, parents: dict[int, int]) -> bool:
     return False
 
 
+def _scale_byte(channel: int, ao: float) -> int:
+    return max(0, min(255, int(round(channel * max(0.0, min(1.0, ao))))))
+
+
+def _read_existing_tint(gltf: dict, binary: bytes, prim: dict, count: int) -> list[tuple[int, int, int]] | None:
+    acc_idx = prim.get("attributes", {}).get("COLOR_0")
+    if acc_idx is None:
+        return None
+    acc = gltf["accessors"][acc_idx]
+    if acc.get("componentType") != 5121 or acc.get("count") != count:
+        return None
+    comps = 4 if acc.get("type") == "VEC4" else 3
+    bv = gltf["bufferViews"][acc["bufferView"]]
+    off = bv.get("byteOffset", 0) + acc.get("byteOffset", 0)
+    stride = bv.get("byteStride", comps)
+    return [struct.unpack_from("<BBB", binary, off + stride * i) for i in range(count)]
+
+
 def apply_vertex_ao(gltf: dict, binary: bytes, strength: float = 1.0, rays: int = DEFAULT_RAYS,
-                    radius_m: float = DEFAULT_RADIUS_M, voxel_m: float = DEFAULT_VOXEL_M) -> tuple[dict, bytes, dict]:
+                    radius_m: float = DEFAULT_RADIUS_M, voxel_m: float = DEFAULT_VOXEL_M,
+                    target_names: set[str] | None = None) -> tuple[dict, bytes, dict]:
     nodes = gltf.get("nodes", [])
     parents: dict[int, int] = {}
     for i, n in enumerate(nodes):
@@ -264,7 +283,7 @@ def apply_vertex_ao(gltf: dict, binary: bytes, strength: float = 1.0, rays: int 
     worlds = _world_matrices(gltf)
     occluder_tris: list[tuple] = []
     targets: list[tuple[str, int, dict, list, list, list]] = []
-    stats = {"nodes": [], "degenerate": [], "vertices": 0, "triangles_occluding": 0}
+    stats = {"nodes": [], "degenerate": [], "vertices": 0, "triangles_occluding": 0, "tinted_nodes": []}
     for i, n in enumerate(nodes):
         if "mesh" not in n:
             continue
@@ -280,6 +299,8 @@ def apply_vertex_ao(gltf: dict, binary: bytes, strength: float = 1.0, rays: int 
                 for k in range(0, len(idx) - 2, 3):
                     occluder_tris.append((pos[idx[k]], pos[idx[k + 1]], pos[idx[k + 2]]))
             if not _wants_ao(name):
+                continue
+            if target_names is not None and name not in target_names:
                 continue
             if "NORMAL" in attrs:
                 nrm = _normal_transform(_read_vec(gltf, binary, attrs["NORMAL"], 3), worlds[i])
@@ -303,7 +324,12 @@ def apply_vertex_ao(gltf: dict, binary: bytes, strength: float = 1.0, rays: int 
                 stats["degenerate"].append(name)
             continue
         ao = compute_vertex_ao(pos, nrm, [], strength=strength, rays=rays, radius_m=radius_m, voxel_m=voxel_m, occupancy=occupancy)
-        blob = b"".join(struct.pack("<BBBB", quantize_ao(v), quantize_ao(v), quantize_ao(v), 255) for v in ao)
+        tint = _read_existing_tint(gltf, binary, prim, len(ao))
+        if tint is None:
+            blob = b"".join(struct.pack("<BBBB", quantize_ao(v), quantize_ao(v), quantize_ao(v), 255) for v in ao)
+        else:
+            blob = b"".join(struct.pack("<BBBB", _scale_byte(r, v), _scale_byte(g, v), _scale_byte(b, v), 255) for (r, g, b), v in zip(tint, ao))
+            stats["tinted_nodes"].append(name)
         while len(out_binary) % 4:
             out_binary.append(0)
         gltf.setdefault("bufferViews", []).append({"buffer": 0, "byteOffset": len(out_binary), "byteLength": len(blob), "target": 34962})

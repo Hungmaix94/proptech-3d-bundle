@@ -144,3 +144,35 @@ class TestLintPhotorealCodes(unittest.TestCase):
         lines = buf.getvalue().splitlines()
         self.assertIn("OUTPUT_LONG_199", "\n".join(lines[-3:]))
         self.assertEqual(sum(1 for ln in lines if "OUTPUT_LONG_" in ln), 200)
+
+    def test_last_floor_and_last_lot_keep_nodes_and_pbr(self):
+        gltf, _, _ = vb.read_glb(os.path.join(self.out, "project.glb"))
+        names = [n.get("name") for n in gltf["nodes"]]
+        with open(self.cfg_path, encoding="utf-8") as fh:
+            cfg = json.load(fh)
+        for b in cfg["buildings"]:
+            last = b["floors"][-1]
+            self.assertIn("FLOOR__%s__%s" % (b["key"], last["key"]), names)
+        with open(os.path.join(self.out, "behavior.json"), encoding="utf-8") as fh:
+            behavior = json.load(fh)
+        unit_nodes = {u["node"] for u in behavior["units"]}
+        self.assertTrue(unit_nodes <= set(names))
+        rep = lint_io.lint_output(self.out, strict=True)
+        self.assertTrue(rep.ok(strict=True), [f["code"] for f in rep.findings])
+        lo_cfg = lint_io_selfcheck.good_lowrise_cfg()
+        lo_path = os.path.join(self.tmp, "lo.json")
+        with open(lo_path, "w", encoding="utf-8") as fh:
+            json.dump(lo_cfg, fh)
+        lo_out = os.path.join(self.tmp, "lo")
+        generate_bundle.generate_from_config(lo_path, lo_out)
+        lg, _, _ = vb.read_glb(os.path.join(lo_out, "project.glb"))
+        masses = [n for n in lg["nodes"] if n.get("name", "").startswith("ZONE__") and n.get("name", "").endswith("__MASS")]
+        self.assertTrue(masses)
+        last_mass = masses[-1]
+        for prim in lg["meshes"][last_mass["mesh"]]["primitives"]:
+            mat = lg["materials"][prim["material"]]
+            self.assertIn("metallicRoughnessTexture", mat["pbrMetallicRoughness"])
+            self.assertIn("normalTexture", mat)
+            self.assertIn("TANGENT", prim["attributes"])
+            self.assertIn("COLOR_0", prim["attributes"])
+        self.assertTrue(lint_io.lint_output(lo_out, strict=True).ok(strict=True))

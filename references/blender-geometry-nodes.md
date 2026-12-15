@@ -12,7 +12,7 @@ blender -b --python scripts/blender_build_bundle.py -- --bundle <bundle_dir> --r
 python3 scripts/validate_bundle.py --strict --json <bundle_dir>
 ```
 
-Running the script with the system interpreter (no `bpy`) re-launches itself through `PROPTECH_BLENDER_BIN` (default `/opt/homebrew/bin/blender`) with a 30 minute timeout. `blender --version` can take > 2 minutes on first launch (shader cache); run it in the background or with a timeout.
+Running the script with the system interpreter (no `bpy`) re-launches itself through the first Blender found, in this order: `PROPTECH_BLENDER_BIN` (absolute override, must exist), `blender` on PATH (symlinks are resolved to the real binary, because a macOS Blender launched through a symlink cannot find its bundled Python), then `/Applications/Blender.app/Contents/MacOS/Blender`, `/opt/homebrew/bin/blender`, `/usr/local/bin/blender`; exit code 2 with a hint when none exists. Timeout is 30 minutes. After export, `blender_postprocess.py` restores node names/extras, the original texture bytes and, for every node that is not a relief target (`BLDG__*__SHELL`, `ZONE__*__MASS`), the original mesh primitives from `project.pre-blender.glb` (so `COLOR_0` = AO x species tint on `DECOR__trees` survives the Blender round trip byte for byte), strips every `KHR_*` extension, keeps `TANGENT` only where a material has `normalTexture`, batches primitives (`batch_draws.py`), re-bakes vertex AO only on the relief targets (existing `COLOR_0` there is discarded first, so running the post-process twice yields the same bytes) and records `blender_version`, `warnings` (non-empty when the version is not `5.3.x`, D-7), `restore` + `batch_draws` in `build-report.json`. `blender --version` can take > 2 minutes on first launch (shader cache); run it in the background or with a timeout.
 
 ## What the Geometry Nodes group does
 
@@ -29,7 +29,7 @@ Group Input ─► Set Position ─► Group Output
 
 ## After export
 
-1. `vertex_ao.apply_vertex_ao` recomputes `COLOR_0` on the displaced geometry.
+1. `vertex_ao.apply_vertex_ao(target_names=...)` recomputes `COLOR_0` only on the displaced relief targets; every other node keeps its pre-Blender `COLOR_0`.
 2. `validate_bundle.py --strict` must stay at 0 errors / 0 warnings (12 MB, 50 draw calls, texel density, no extensions).
 3. `--capture` renders Day / Sunset / Night x 3 fixed cameras (Eevee, 1280x720) into `evals/captures/<slug>/` with `report.json`. SSIM stays `null` and the report says `chưa có ảnh CĐT` until developer renders are placed in `evals/reference/<slug>/`.
 
