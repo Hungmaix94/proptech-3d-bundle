@@ -74,7 +74,7 @@ class TestSkillCompliance(unittest.TestCase):
     def test_03b_skill_md_declares_lint_io_and_version(self):
         with open(os.path.join(SKILL_DIR, "SKILL.md"), encoding="utf-8") as fh:
             text = fh.read()
-        self.assertIn("version: 2.2.0", text)
+        self.assertIn("version: 2.3.0", text)
         self.assertIn("viewer-interaction-contract.md", text)
         self.assertIn("footprint_xz_m", text)
         self.assertIn("focus_camera", text)

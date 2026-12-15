@@ -80,6 +80,31 @@ class TestVertexAo(unittest.TestCase):
         self.assertEqual(len(vertex_ao.hemisphere_directions(16)), 16)
         self.assertEqual(vertex_ao.hemisphere_directions(16), vertex_ao.hemisphere_directions(16))
 
+    def test_ao_multiplies_into_existing_color0_tint(self):
+        gltf, binary = _box_gltf([("DECOR__trees", 0.0, 2.0, 0.0, 4.0, 4.0, 4.0), ("DECOR__pad", 0.0, 0.5, 0.0, 60.0, 1.0, 60.0)])
+        node = next(n for n in gltf["nodes"] if n["name"] == "DECOR__trees")
+        prim = gltf["meshes"][node["mesh"]]["primitives"][0]
+        count = gltf["accessors"][prim["attributes"]["POSITION"]]["count"]
+        tint = b"".join(struct.pack("<BBBB", 200, 60, 20, 255) for _ in range(count))
+        binary = bytes(binary) + b"\x00" * ((4 - len(binary) % 4) % 4)
+        gltf["bufferViews"].append({"buffer": 0, "byteOffset": len(binary), "byteLength": len(tint), "target": 34962})
+        binary += tint
+        gltf["accessors"].append({"bufferView": len(gltf["bufferViews"]) - 1, "componentType": 5121, "normalized": True, "count": count, "type": "VEC4"})
+        prim["attributes"]["COLOR_0"] = len(gltf["accessors"]) - 1
+        gltf["buffers"] = [{"byteLength": len(binary)}]
+        g2, b2, stats = vertex_ao.apply_vertex_ao(gltf, binary, strength=1.0)
+        colors = _color0(g2, b2, "DECOR__trees")
+        self.assertIn("DECOR__trees", stats["nodes"])
+        for r, g, b, a in colors:
+            self.assertEqual(a, 255)
+            self.assertLessEqual(r, 200)
+            self.assertLessEqual(g, 60)
+            self.assertLessEqual(b, 20)
+            self.assertGreater(r, g)
+            self.assertGreater(g, b)
+        self.assertTrue(any(r < 200 for r, _, _, _ in colors))
+        self.assertEqual(stats["tinted_nodes"], ["DECOR__trees"])
+
 
 if __name__ == "__main__":
     unittest.main()
