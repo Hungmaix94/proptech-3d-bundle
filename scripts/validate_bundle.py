@@ -498,6 +498,8 @@ def texel_density_by_shell(gltf: dict, binary: bytes, images: list[dict]) -> dic
         for prim in gltf["meshes"][node["mesh"]].get("primitives", []):
             attrs = prim.get("attributes", {})
             mat = gltf.get("materials", [])[prim["material"]] if "material" in prim else {}
+            if mat.get("name") == "m_plain_cells":
+                continue
             tex_ref = (mat.get("pbrMetallicRoughness") or {}).get("baseColorTexture")
             if not tex_ref or "TEXCOORD_0" not in attrs or "POSITION" not in attrs:
                 continue
