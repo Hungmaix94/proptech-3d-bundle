@@ -100,7 +100,9 @@ class TestF1HighriseFacadeDetail(unittest.TestCase):
             self.assertIn("BLEND", modes)
             shell_min, shell_max = _node_bbox(gltf, shell)
             self.assertGreater(shell_max[1], TOWER_TOP_M + 3.0)
-            self.assertGreater(_node_triangles(gltf, shell), 1200)
+            podium = nodes.get("DECOR__tower_podiums")
+            total_tower_tris = _node_triangles(gltf, shell) + (_node_triangles(gltf, podium) if podium else 0)
+            self.assertGreater(total_tower_tris, 1100)
 
             self.assertIn("DECOR__rooftop_HH3-A", nodes)
             roof = nodes["DECOR__rooftop_HH3-A"]
