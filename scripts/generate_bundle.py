@@ -1818,8 +1818,87 @@ def _build_tree_meshes(gb: RichGlbBuilder, trees: list[dict]) -> tuple[list, lis
     return trunk_chunks, crown_chunks
 
 
+def _dome_arch_ribs_mesh_data(
+    px: float,
+    py_base: float,
+    pz: float,
+    r: float,
+    dh: float,
+    yaw_deg: float,
+    arches: int = 4,
+    segs: int = 16,
+    half_w: float = 0.14,
+    thick: float = 0.18,
+) -> tuple[list, list, list, list]:
+    """Dựng các thanh gân vòm cong thật ôm sát bán cầu (pháp tuyến hướng ra ngoài, không gai hộp)."""
+    positions: list[tuple[float, float, float]] = []
+    normals: list[tuple[float, float, float]] = []
+    uvs: list[tuple[float, float]] = []
+    indices: list[int] = []
+    r_in = max(0.5, r * 0.95)
+    r_out = r * 0.96 + thick
+    h_in = max(0.5, dh - 0.04)
+    h_out = dh + thick
+
+    def _add_quad(
+        v0: tuple[float, float, float],
+        v1: tuple[float, float, float],
+        v2: tuple[float, float, float],
+        v3: tuple[float, float, float],
+        hint: tuple[float, float, float],
+        u0: float,
+        u1: float,
+    ) -> None:
+        e1 = (v1[0] - v0[0], v1[1] - v0[1], v1[2] - v0[2])
+        e2 = (v2[0] - v0[0], v2[1] - v0[1], v2[2] - v0[2])
+        nx = e1[1] * e2[2] - e1[2] * e2[1]
+        ny = e1[2] * e2[0] - e1[0] * e2[2]
+        nz = e1[0] * e2[1] - e1[1] * e2[0]
+        nl = math.sqrt(nx * nx + ny * ny + nz * nz)
+        if nl <= 1e-8:
+            return
+        nx, ny, nz = nx / nl, ny / nl, nz / nl
+        flip = (nx * hint[0] + ny * hint[1] + nz * hint[2]) < 0.0
+        if flip:
+            nx, ny, nz = -nx, -ny, -nz
+        base = len(positions)
+        positions.extend([v0, v1, v2, v3])
+        normals.extend([(nx, ny, nz)] * 4)
+        uvs.extend([(u0, 0.0), (u1, 0.0), (u1, 1.0), (u0, 1.0)])
+        if flip:
+            indices.extend([base, base + 2, base + 1, base, base + 3, base + 2])
+        else:
+            indices.extend([base, base + 1, base + 2, base, base + 2, base + 3])
+
+    for ai in range(arches):
+        ang = yaw_deg + ai * (180.0 / float(max(1, arches)))
+        dx, dz = _rot_xz(1.0, 0.0, ang)
+        sx, sz = -dz, dx
+        rings: list[tuple] = []
+        for k in range(segs + 1):
+            phi = (k / float(segs)) * math.pi
+            cp, sp = math.cos(phi), math.sin(phi)
+            ix, iy, iz = px + r_in * cp * dx, py_base + h_in * sp, pz + r_in * cp * dz
+            ox, oy, oz = px + r_out * cp * dx, py_base + h_out * sp, pz + r_out * cp * dz
+            p0 = (ix - half_w * sx, iy, iz - half_w * sz)
+            p1 = (ix + half_w * sx, iy, iz + half_w * sz)
+            p2 = (ox + half_w * sx, oy, oz + half_w * sz)
+            p3 = (ox - half_w * sx, oy, oz - half_w * sz)
+            rings.append((p0, p1, p2, p3, (cp * dx, sp, cp * dz)))
+        for k in range(segs):
+            a0, a1, a2, a3, na = rings[k]
+            b0, b1, b2, b3, nb = rings[k + 1]
+            nh = (na[0] + nb[0], na[1] + nb[1], na[2] + nb[2])
+            u0, u1 = k / float(segs), (k + 1) / float(segs)
+            _add_quad(a3, b3, b2, a2, nh, u0, u1)
+            _add_quad(a0, a1, b1, b0, (-nh[0], -nh[1], -nh[2]), u0, u1)
+            _add_quad(a1, a2, b2, b1, (sx, 0.0, sz), u0, u1)
+            _add_quad(a0, b0, b3, a3, (-sx, 0.0, -sz), u0, u1)
+    return positions, normals, uvs, indices
+
+
 def _build_amenity_curved_meshes(gb: RichGlbBuilder, a: dict) -> tuple[list, list, list] | None:
-    """Dựng hình học cong thật cho Mái vòm kính bán cầu 16 múi & Tháp Ánh Sáng tròn."""
+    """Dựng hình học cong thật cho Mái vòm kính bán cầu 24 múi & Tháp Ánh Sáng tròn."""
     style = str(a.get("style") or a.get("kind") or "").lower()
     if style not in ("glass-dome", "light-tower", "clock-tower", "fountain"):
         return None
@@ -1830,28 +1909,27 @@ def _build_amenity_curved_meshes(gb: RichGlbBuilder, a: dict) -> tuple[list, lis
     if style == "glass-dome":
         r = max(5.0, min(w, d) * 0.48)
         dh = max(6.2, float(h))
+        dome_base_y = py + 0.32
         # Stepped circular granite plinth
-        s_chunks.append(gb.cylinder_to_mesh_data(px, py, py + 0.38, pz, r * 1.10, r * 1.06, segs=16))
-        # True smooth 16-segment curved translucent sky-blue glass hemisphere!
-        w_chunks.append(gb.sphere_to_mesh_data(px, py + 0.32, pz, r * 0.96, dh, r * 0.96, segs=16, rings=7, hemi=True))
-        # Crisp white structural arch ribs (4 crossed meridian arches) + base ring + lantern oculus cap
-        rib_boxes = []
-        for ai in range(4):
-            ang = yaw_deg + ai * 45.0
-            for ri in range(6):
-                phi0 = (ri / 6.0) * math.pi
-                phi1 = ((ri + 1) / 6.0) * math.pi
-                pm = (phi0 + phi1) * 0.5
-                rx_m = r * 0.985 * math.cos(pm)
-                ry_m = 0.32 + dh * 1.015 * math.sin(pm)
-                seg_l = math.hypot(r * (math.cos(phi1) - math.cos(phi0)), dh * (math.sin(phi1) - math.sin(phi0)))
-                ox, oz = _rot_xz(rx_m, 0.0, ang)
-                rib_boxes.append((px + ox, py + ry_m, pz + oz, max(0.32, seg_l * 0.55), max(0.32, seg_l * 0.55), 0.24, ang))
-        # Entry arch vestibule
-        ex, ez = _rot_xz(-r * 0.88, 0.0, yaw_deg)
-        rib_boxes.append((px + ex, py + 1.9, pz + ez, 1.4, 3.6, 4.2, yaw_deg))
-        s_chunks.append(gb.boxes_to_mesh_data(rib_boxes))
-        s_chunks.append(gb.cylinder_to_mesh_data(px, py + dh - 0.15, py + dh + 0.35, pz, 1.4, 0.65, segs=12))
+        s_chunks.append(gb.cylinder_to_mesh_data(px, py, py + 0.38, pz, r * 1.10, r * 1.06, segs=24))
+        # Smooth curved translucent sky-blue glass hemisphere
+        w_chunks.append(gb.sphere_to_mesh_data(px, dome_base_y, pz, r * 0.96, dh, r * 0.96, segs=24, rings=10, hemi=True))
+        # True tangent-aligned curved meridian arch ribs (4 crossed arches, flush against glass)
+        s_chunks.append(_dome_arch_ribs_mesh_data(px, dome_base_y, pz, r, dh, yaw_deg, arches=4, segs=16, half_w=0.14, thick=0.18))
+        # Sleek hollow circular base collar ring
+        collar_segs = 24
+        outer_ring = _ensure_ccw_xz([
+            (px + r * 1.00 * math.cos(i * math.tau / collar_segs), pz + r * 1.00 * math.sin(i * math.tau / collar_segs))
+            for i in range(collar_segs)
+        ])
+        inner_ring = _ensure_ccw_xz([
+            (px + r * 0.93 * math.cos(i * math.tau / collar_segs), pz + r * 0.93 * math.sin(i * math.tau / collar_segs))
+            for i in range(collar_segs)
+        ])
+        s_chunks.append(gb.ring_strip_to_mesh_data(outer_ring, inner_ring, py + 0.30, py + 0.56))
+        # Smooth circular apex oculus cap sitting flush on top of the hemisphere
+        apex_y = dome_base_y + dh
+        s_chunks.append(gb.cylinder_to_mesh_data(px, apex_y - 0.14, apex_y + 0.20, pz, 1.25, 0.80, segs=16))
     elif style == "clock-tower":
         r = max(3.0, min(w, d) * 0.42)
         th = max(12.0, float(h))
@@ -2683,6 +2761,7 @@ def _build_project_from_behavior(behavior: dict, out_dir: str, cfg: dict | None 
             units_by_zone.setdefault(u["zone"], []).append(u)
 
     hf_mat_cache: dict[tuple, int] = {}
+    tower_podium_by_mat: dict[int, list] = {}
     for bl in behavior.get("buildings", []):
         cx, _, cz = bl["label_anchor_m"]
         cb = cfg_buildings.get(bl["key"], {})
@@ -2732,27 +2811,41 @@ def _build_project_from_behavior(behavior: dict, out_dir: str, cfg: dict | None 
                 tile_h_m = max(1, int(hf.get("tile_floors") or 4)) * tile_floor_h
                 texel_min = float(vb.TEXEL_DENSITY_MIN_PX_PER_M)
                 first_floor_base = min((float(f["base_m"]) for f in floors), default=0.0)
+                separate_podium = bool(first_floor_base > 0.5 and first_floor_base < top - 0.5)
+                if separate_podium:
+                    pod_h = first_floor_base
                 tile_align_y = max(0.0, first_floor_base - tile_h_m * math.floor(first_floor_base / tile_h_m))
                 floor_u_per_m = max(1.0 / tile_w_m, texel_min / float(fac_w))
                 floor_v_per_m = max(1.0 / tile_h_m, texel_min / float(fac_h))
-                shell_chunks = [
-                    gb.polygon_prism_to_mesh_data(
-                        podium_poly, 0.0, pod_h,
-                        uv_scale=(1.0, max(0.25, pod_h * floor_v_per_m)),
-                        u_per_m=floor_u_per_m,
-                    ),
-                    gb.polygon_prism_to_mesh_data(
-                        bldg_poly, tile_align_y, top,
-                        uv_scale=(1.0, max(1.0, (top - tile_align_y) * floor_v_per_m)),
-                        u_per_m=floor_u_per_m,
-                    ),
-                ]
-                if tile_align_y > 0.05:
-                    shell_chunks.append(gb.polygon_prism_to_mesh_data(
-                        bldg_poly, 0.0, tile_align_y,
-                        uv_scale=(1.0, max(0.05, tile_align_y * floor_v_per_m)),
-                        u_per_m=floor_u_per_m,
-                    ))
+                podium_prism = gb.polygon_prism_to_mesh_data(
+                    podium_poly, 0.0, pod_h,
+                    uv_scale=(1.0, max(0.25, pod_h * floor_v_per_m)),
+                    u_per_m=floor_u_per_m,
+                )
+                if separate_podium:
+                    tower_podium_by_mat.setdefault(m_shell, []).append(podium_prism)
+                    shell_chunks = [
+                        gb.polygon_prism_to_mesh_data(
+                            bldg_poly, pod_h, top,
+                            uv_scale=(1.0, max(1.0, (top - pod_h) * floor_v_per_m)),
+                            u_per_m=floor_u_per_m,
+                        ),
+                    ]
+                else:
+                    shell_chunks = [
+                        podium_prism,
+                        gb.polygon_prism_to_mesh_data(
+                            bldg_poly, tile_align_y, top,
+                            uv_scale=(1.0, max(1.0, (top - tile_align_y) * floor_v_per_m)),
+                            u_per_m=floor_u_per_m,
+                        ),
+                    ]
+                    if tile_align_y > 0.05:
+                        shell_chunks.append(gb.polygon_prism_to_mesh_data(
+                            bldg_poly, 0.0, tile_align_y,
+                            uv_scale=(1.0, max(0.05, tile_align_y * floor_v_per_m)),
+                            u_per_m=floor_u_per_m,
+                        ))
                 ribbon_chunks, ledge_chunks, glass_chunks, pent_top, pent_poly = _build_highrise_facade_chunks(gb, bldg_poly, floors, top, pod_h, hf)
                 ribbon_rgb = _rgb(hf, "ribbon_rgb", (200, 134, 75))
                 ledge_rgb = _rgb(hf, "ledge_rgb", (239, 232, 218))
@@ -2769,10 +2862,14 @@ def _build_project_from_behavior(behavior: dict, out_dir: str, cfg: dict | None 
                     hf_mat_cache[gk] = gb.material([0.49, 0.66, 0.75, 0.42], metallic=0.22, roughness=0.08, double_sided=True)
                 m_bldg_glass = hf_mat_cache[gk]
                 shell_parts = [(gb.merge_mesh_data(shell_chunks), m_shell)]
+                if hf.get("podium_canopy"):
+                    canopy_poly = _offset_polygon_outward(bldg_poly, 1.95)
+                    canopy_mesh = gb.ring_strip_to_mesh_data(canopy_poly, bldg_poly, pod_h * 0.56, pod_h * 0.64)
+                    if separate_podium:
+                        tower_podium_by_mat.setdefault(m_bldg_ribbon, []).append(canopy_mesh)
+                    elif ribbon_chunks:
+                        ribbon_chunks.append(canopy_mesh)
                 if ribbon_chunks:
-                    if hf.get("podium_canopy"):
-                        canopy_poly = _offset_polygon_outward(bldg_poly, 1.95)
-                        ribbon_chunks.append(gb.ring_strip_to_mesh_data(canopy_poly, bldg_poly, pod_h * 0.56, pod_h * 0.64))
                     shell_parts.append((gb.merge_mesh_data(ribbon_chunks), m_bldg_ribbon))
                 if ledge_chunks:
                     shell_parts.append((gb.merge_mesh_data(ledge_chunks), m_bldg_ledge))
@@ -2782,7 +2879,11 @@ def _build_project_from_behavior(behavior: dict, out_dir: str, cfg: dict | None 
                     pk = ("podium_ivy",)
                     if pk not in hf_mat_cache:
                         hf_mat_cache[pk] = gb.material([0.24, 0.48, 0.20, 1.0], roughness=0.88)
-                    shell_parts.append((gb.ring_strip_to_mesh_data(ivy_poly, ivy_in, pod_h - 0.10, pod_h + 0.68), hf_mat_cache[pk]))
+                    ivy_mesh = gb.ring_strip_to_mesh_data(ivy_poly, ivy_in, pod_h - 0.10, pod_h + 0.68)
+                    if separate_podium:
+                        tower_podium_by_mat.setdefault(hf_mat_cache[pk], []).append(ivy_mesh)
+                    else:
+                        shell_parts.append((ivy_mesh, hf_mat_cache[pk]))
                 if glass_chunks:
                     shell_parts.append((gb.merge_mesh_data(glass_chunks), m_bldg_glass))
                 gb.node_raw_multi_prim(bl["node"] + "__SHELL", shell_parts, parent=grp)
@@ -2935,6 +3036,11 @@ def _build_project_from_behavior(behavior: dict, out_dir: str, cfg: dict | None 
                         (ux - UNIT_W / 2.0, uz + UNIT_W / 2.0),
                     ]
                     gb.node_flat_polygon(u["node"], quad, y_top_slab - f_base, m_unit, visible=False, parent=fn)
+
+    if tower_podium_by_mat:
+        podium_parts = [(gb.merge_mesh_data(chunks), mat_idx) for mat_idx, chunks in tower_podium_by_mat.items() if chunks]
+        if podium_parts:
+            gb.node_raw_multi_prim("DECOR__tower_podiums", podium_parts, extras={"layer": "tower_podium"})
 
     cam_c_proj = (cfg or {}).get("camera_center_m") or [gcx, gcz]
     pcx_proj, pcz_proj = float(cam_c_proj[0]), float(cam_c_proj[1])
