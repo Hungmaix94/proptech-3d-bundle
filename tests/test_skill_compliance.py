@@ -203,7 +203,8 @@ class TestSkillCompliance(unittest.TestCase):
             ".da" + "rt",
         )
         for root, dirs, files in os.walk(SKILL_DIR):
-            dirs[:] = [d for d in dirs if d not in ("__pycache__", ".git")]
+            # mvl-3d-pipeline is an optional auth-gated companion folder (still checked by test_05 and test_06).
+            dirs[:] = [d for d in dirs if d not in ("__pycache__", ".git", "mvl-3d-pipeline")]
             for fn in sorted(files):
                 if not fn.endswith((".md", ".json", ".py")):
                     continue
