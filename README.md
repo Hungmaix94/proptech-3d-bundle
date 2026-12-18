@@ -20,6 +20,18 @@ npx skills add Hungmaix94/proptech-3d-bundle
 
 Lệnh trên cài skill vào agent của bạn; agent tự kích hoạt khi bạn tạo, chuẩn hóa, đóng gói hoặc kiểm định gói 3D.
 
+### Companion MCP Pipeline (optional / authenticated)
+
+This repository also includes an optional companion skill folder [`mvl-3d-pipeline`](mvl-3d-pipeline/SKILL.md) for pulling project inputs via `mvl-mcp` and uploading validated bundles to an authenticated CMS backend over presigned URLs or multipart upload:
+
+```bash
+# Install only the companion MCP intake & upload skill (requires an authenticated account / MCP token)
+npx skills add Hungmaix94/proptech-3d-bundle --full-depth --skill mvl-3d-pipeline
+
+# Or install both skills together
+npx skills add Hungmaix94/proptech-3d-bundle --full-depth --all
+```
+
 Requirements: Python 3 (standard library only for the core generator; Pillow optional for tests; Blender 5.x optional for the relief/AO pass).
 
 ## Bundle architecture / Kiến trúc gói
