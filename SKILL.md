@@ -42,7 +42,7 @@ All 3D textures are embedded in `project.glb`; the zip holds ONLY 3 files:
 2. `project.glb`: plain glTF 2.0, `extensionsUsed = []`, `<= 150,000` tris, `<= 12 MB`, embedded images `<= 2048px`; `COLOR_0` vertex AO (not on `UNIT__`/`FLOOR__`), MR/normal/emissive JPEG 4:4:4, `TANGENT`, foliage `MASK`, optional `render_style`. `BLDG__<tower>__SHELL` visible; `FLOOR__` and `UNIT__<code>` hidden (`UNIT__ <= 12` tris, height `<= 0.15m`).
 3. `context.glb`: plain glTF 2.0, `<= 50,000` tris, `<= 3 MB`: `CONTEXT__buildings`, `CONTEXT__roads`, `CONTEXT__trees`, plus real OSM `CONTEXT__water`, `CONTEXT__park`, `CONTEXT__rails`.
 
-Also emitted: `build-report.json`, `validation-report.json`, `<slug>-bundle.zip` (flat, ready for `POST /api/cms/projects/{id}/map3d-bundle/`). `--with-preview-media` adds `layouts/` and `amenities/` PNGs for offline demos.
+Also emitted: `viewer-3d.html`, `build-report.json`, `validation-report.json`, `<slug>-bundle.zip` (flat, ready for `POST /api/cms/projects/{id}/map3d-bundle/`). `--with-preview-media` adds `layouts/` and `amenities/` PNGs for offline demos.
 
 Self-checks: `python3 scripts/lint_io.py --selfcheck`, `python3 scripts/validate_bundle.py --selfcheck`, `python3 -m unittest discover -s tests -v`. Keep the shared UI viewer generic and slug-free.
 
@@ -54,6 +54,7 @@ Self-checks: `python3 scripts/lint_io.py --selfcheck`, `python3 scripts/validate
 - [Amenities, Sky & Foliage Recipes](references/amenity-and-foliage-recipes.md)
 - [Data Intake & CMS Packaging](references/intake-and-cms-packaging.md)
 - [Validation & Visual Checklist](references/validation-checklist.md)
+- [Marketing Guide](references/marketing-guide.md)
 - [Photoreal Material Recipes](references/photoreal-material-recipes.md)
 - [Blender Geometry Nodes Pipeline](references/blender-geometry-nodes.md)
 - Examples: [Highrise](references/example-highrise/behavior.json), [Lowrise](references/example-lowrise/behavior.json)

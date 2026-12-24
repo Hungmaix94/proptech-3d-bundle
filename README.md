@@ -34,6 +34,12 @@ npx skills add Hungmaix94/proptech-3d-bundle --full-depth --all
 
 Requirements: Python 3 (standard library only for the core generator; Pillow optional for tests; Blender 5.x optional for the relief/AO pass).
 
+## For marketing / Dành cho marketing
+
+Mỗi lần dựng xong, thư mục kết quả có sẵn `viewer-3d.html` cạnh `<slug>-bundle.zip`. Bấm đúp để mở, kéo gói `.zip` vào, xoay mô hình và lưu ảnh có chữ "Hình ảnh minh hoạ". Không cần mạng. Câu lệnh mẫu cho trợ lý AI: [references/marketing-guide.md](references/marketing-guide.md).
+
+Every build puts an offline `viewer-3d.html` next to the zip: open it, drop the zip, orbit and save labelled images. Copyable agent prompt and tested scope: [references/marketing-guide.md](references/marketing-guide.md).
+
 ## Bundle architecture / Kiến trúc gói
 
 | File | Role | Budget |
@@ -86,4 +92,4 @@ The `version` and `license` fields in the `SKILL.md` frontmatter are read by bot
 
 ## License
 
-MIT, see [LICENSE](LICENSE).
+MIT, see [LICENSE](LICENSE). Libraries embedded in `viewer-3d.html` keep their own licenses, see [assets/THIRD_PARTY_NOTICES.md](assets/THIRD_PARTY_NOTICES.md).
