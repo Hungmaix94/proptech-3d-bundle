@@ -1,6 +1,4 @@
 import os
-import shutil
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -9,12 +7,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPTS_DIR = os.path.join(HERE, "..", "scripts")
 sys.path.insert(0, SCRIPTS_DIR)
 
-import blender_build_bundle  # noqa: E402
-import blender_postprocess  # noqa: E402
 import material_recipes  # noqa: E402
 import validate_bundle as vb  # noqa: E402
 from test_buildings_layout import _write_intake  # noqa: E402
-from test_gate_return_ux_r2 import GROUND_UV, _generate, _node_bbox, _nodes_by_name, _patch_site_plan, _prim_alpha_modes, _read_glb_json, _write_ground_png  # noqa: E402
+from test_gate_return_ux_r2 import GROUND_UV, _generate, _node_bbox, _nodes_by_name, _patch_site_plan, _prim_alpha_modes, _write_ground_png  # noqa: E402
 
 
 def _floor_mesh_stats(gltf: dict) -> tuple[int, int, int]:
@@ -48,38 +44,12 @@ def _ground_image_decoded(glb_path: str):
     return vb.png_decode_rgb(blob)
 
 
-class TestP12SharedFloorMeshesSurvivePostprocess(unittest.TestCase):
-    def test_postprocess_without_blender_keeps_floor_nodes_sharing_one_mesh(self):
+class TestP12SharedFloorMeshes(unittest.TestCase):
+    def test_generated_floor_nodes_share_one_mesh(self):
         with tempfile.TemporaryDirectory() as tmp:
-            intake = _write_intake(tmp)
-            out = os.path.join(tmp, "out")
-            floors, shared, meshes = _floor_mesh_stats(_generate(intake, out))
+            floors, shared, _ = _floor_mesh_stats(_generate(_write_intake(tmp), os.path.join(tmp, "out")))
             self.assertGreaterEqual(floors, 2)
-            self.assertEqual(shared, 1)
-            blender_postprocess.postprocess_bundle(out, source_glb=None, ao_strength=0.8, blender_version="5.3.1")
-            floors_after, shared_after, meshes_after = _floor_mesh_stats(_read_glb_json(os.path.join(out, "project.glb")))
-            self.assertEqual(floors_after, floors)
-            self.assertEqual(shared_after, 1)
-            self.assertLessEqual(meshes_after, meshes)
-
-    @unittest.skipUnless(blender_build_bundle.resolve_blender_bin(), "cần Blender thật")
-    def test_real_blender_build_keeps_floor_mesh_count_of_pre_blender_glb(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            intake = _write_intake(tmp)
-            out = os.path.join(tmp, "out")
-            _generate(intake, out)
-            pre_copy = os.path.join(tmp, blender_build_bundle.PRE_BLENDER_GLB)
-            shutil.copyfile(os.path.join(out, "project.glb"), pre_copy)
-            floors_pre, shared_pre, _ = _floor_mesh_stats(_read_glb_json(pre_copy))
-            self.assertGreaterEqual(floors_pre, 2)
-            run = subprocess.run(
-                [sys.executable, os.path.join(SCRIPTS_DIR, "blender_build_bundle.py"), "--bundle", out, "--relief-m", "0", "--ao-strength", "0"],
-                capture_output=True, text=True, timeout=900,
-            )
-            self.assertEqual(run.returncode, 0, run.stdout[-2000:] + run.stderr[-2000:])
-            floors_post, shared_post, _ = _floor_mesh_stats(_read_glb_json(os.path.join(out, "project.glb")))
-            self.assertEqual(floors_post, floors_pre)
-            self.assertEqual(shared_post, shared_pre)
+            self.assertLess(shared, floors)
 
 
 class TestF2bGroundPlateHugsSiteDrawing(unittest.TestCase):

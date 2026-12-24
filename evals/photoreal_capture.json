@@ -1,6 +1,6 @@
 {
   "version": "1.0",
-  "purpose": "Mốc đo photoreal (REQ-11): 3 chế độ trời x 3 camera cố định, chụp bằng viewer Three.js hoặc Blender 5.3.1 headless (scripts/blender_build_bundle.py --capture).",
+  "purpose": "Mốc đo photoreal (REQ-11): 3 chế độ trời x 3 camera cố định, chụp bằng viewer Three.js.",
   "reference_images": {
     "status": "chưa có ảnh CĐT",
     "note": "Khi chủ đầu tư cung cấp ảnh phối cảnh, đặt vào evals/reference/<slug>/<camera>-<mood>.png và ghi SSIM vào captures/<slug>/report.json."

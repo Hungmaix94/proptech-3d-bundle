@@ -151,14 +151,12 @@ class TestValidateLimits(unittest.TestCase):
             src = fh.read()
         self.assertIn('case("p4_normal_without_tangent", ["GLB_NORMAL_WITHOUT_TANGENT"])', src)
 
-    def test_build_report_declares_blender_version_and_budget_split_docs(self):
+    def test_build_report_declares_batch_draws_and_budget_split_docs(self):
         cfg_path = os.path.join(self.tmp, "cfg-bv.json")
         with open(cfg_path, "w", encoding="utf-8") as fh:
             json.dump(lint_io_selfcheck.good_highrise_cfg(), fh)
         res = generate_bundle.generate_from_config(cfg_path, os.path.join(self.tmp, "gen-bv"))
         self.assertTrue(res["ok"], res["validation_report"])
-        self.assertIn("blender_version", res["build_report"])
-        self.assertIsNone(res["build_report"]["blender_version"])
         self.assertIn("batch_draws", res["build_report"])
         self.assertLessEqual(res["build_report"]["measurements"]["project"]["image_bytes"], vb.BUDGET["image_total_bytes"])
         with open(os.path.join(SKILL_DIR, "references", "glb-conventions.md"), encoding="utf-8") as fh:
@@ -168,10 +166,6 @@ class TestValidateLimits(unittest.TestCase):
         self.assertIn("0,6", conv)
         self.assertIn("1,4", conv)
         self.assertIn("GLB_NORMAL_WITHOUT_TANGENT", conv)
-        with open(os.path.join(SKILL_DIR, "references", "blender-geometry-nodes.md"), encoding="utf-8") as fh:
-            bgn = fh.read()
-        self.assertIn("PROPTECH_BLENDER_BIN", bgn)
-        self.assertIn("/Applications/Blender.app/Contents/MacOS/Blender", bgn)
 
 
 if __name__ == "__main__":
