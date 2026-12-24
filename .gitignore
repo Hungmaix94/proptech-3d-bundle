@@ -5,3 +5,4 @@ __pycache__/
 *.egg-info/
 /out/
 /dist/
+/references/example-*/viewer-3d.html

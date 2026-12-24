@@ -39,6 +39,10 @@ TOWER_W, TOWER_D = 30.0, 30.0
 UNIT_W = 12.0
 
 
+VIEWER_FILE = "viewer-3d.html"
+VIEWER_SOURCE = os.path.normpath(os.path.join(HERE, "..", "assets", VIEWER_FILE))
+
+
 def _atomic_write_bytes(path: str, data: bytes) -> None:
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     tmp = f"{path}.tmp.{os.getpid()}"
@@ -3526,6 +3530,9 @@ def finalize_bundle(
         with_preview_media=with_preview_media,
     )
 
+    with open(VIEWER_SOURCE, "rb") as fh:
+        _atomic_write_bytes(os.path.join(out_dir, VIEWER_FILE), fh.read())
+
     build_report = {
         "slug": slug,
         "generated_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
@@ -3541,6 +3548,7 @@ def finalize_bundle(
         "zip_file": f"{slug}-bundle.zip",
         "zip_files": zip_res.get("files", []),
         "zip_bytes": zip_res.get("zip_bytes", 0),
+        "viewer_file": VIEWER_FILE,
         "validation_ok": ok and zip_res.get("ok", False),
     }
     _atomic_write_json(os.path.join(out_dir, "build-report.json"), build_report)
