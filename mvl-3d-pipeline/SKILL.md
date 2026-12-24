@@ -2,7 +2,7 @@
 name: mvl-3d-pipeline
 version: 1.0.0
 license: MIT
-description: Quy trình nối mvl-mcp (list_apis / call_api lấy dữ liệu dự án ERP + URL ký sẵn S3/R2 App Sale) -> chuẩn hóa --mcp-dir -> dựng, tối ưu Blender 5.x và kiểm định bằng proptech-3d-bundle -> tải gói 3D lên CMS an toàn và bật hiển thị 3D. Yêu cầu tài khoản hoặc token đã xác thực.
+description: Quy trình nối mvl-mcp (list_apis / call_api lấy dữ liệu dự án ERP + URL ký sẵn S3/R2 App Sale) -> chuẩn hóa --mcp-dir -> dựng và kiểm định bằng proptech-3d-bundle -> tải gói 3D lên CMS an toàn và bật hiển thị 3D. Yêu cầu tài khoản hoặc token đã xác thực.
 ---
 
 # MVL 3D Pipeline (mvl-mcp + proptech-3d-bundle + CMS Upload)
@@ -64,11 +64,10 @@ WORK_DIR="${WORK_DIR:-./work}"
 ### Bước 2 - Soạn `site_plan.json`, dựng & kiểm định gói 3D bằng `proptech-3d-bundle`
 
 1. Xem ảnh trong `$WORK_DIR/intake/<slug>/media/` để lập `site_plan.json` chuẩn (mặt bằng tổng thể `ground_plan_image` + `ground_uv_corners_m`, mặt bằng từng tầng `floor_plan_image` / `floor_plan_by_floor` / `floor_plan_uv`, `architecture_style`, `highrise_facade`, `podium_blocks_m`, `contiguous_rows`, `amenities`).
-2. Chạy sinh, tối ưu Blender 5.x cục bộ (tùy chọn nhưng khuyến nghị để có độ nổi mặt dựng và đổ bóng chân đế) và kiểm định nghiêm ngặt (`0` lỗi / `0` cảnh báo):
+2. Chạy sinh và kiểm định nghiêm ngặt (`0` lỗi / `0` cảnh báo):
    ```bash
    OUT="$WORK_DIR/bundles/<slug>"
    "$PYTHON_BIN" "$SK/generate_bundle.py" "$WORK_DIR/intake/<slug>" --out "$OUT" --skip-input-lint
-   "$PYTHON_BIN" "$SK/blender_build_bundle.py" --bundle "$OUT"
    "$PYTHON_BIN" "$SK/validate_bundle.py" "$OUT" --strict
    "$PYTHON_BIN" "$SK/lint_io.py" output "$OUT" --strict
    "$PYTHON_BIN" "$SK/package_cms_zip.py" "$OUT" --out "$OUT/<slug>-bundle.zip"

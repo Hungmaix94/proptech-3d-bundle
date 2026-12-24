@@ -1,29 +1,20 @@
-import copy
-import hashlib
 import json
 import os
 import shutil
 import struct
-import subprocess
 import sys
 import tempfile
 import unittest
-
-import pytest
 
 SKILL_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 SCRIPTS_DIR = os.path.join(SKILL_DIR, "scripts")
 if SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, SCRIPTS_DIR)
 
-import blender_build_bundle
-import blender_postprocess
 import generate_bundle
 import validate_bundle as vb
-import vertex_ao
 
 TREE_SPECIES = ("shade-broadleaf", "coastal-palm", "mountain-conifer", "flamboyant")
-RELIEF_SUFFIXES = ("__SHELL", "__MASS")
 
 
 def _tree_cfg() -> dict:
@@ -94,44 +85,6 @@ def _tree_mask_tint(path: str) -> tuple[int, int, int]:
     raise AssertionError("không có prim MASK của DECOR__trees")
 
 
-def _first_shell_prim(gltf: dict) -> dict:
-    node = next(n for n in gltf["nodes"] if str(n.get("name", "")).endswith("__SHELL") and "mesh" in n)
-    return gltf["meshes"][node["mesh"]]["primitives"][0]
-
-
-def _shell_mean_red(path: str) -> float:
-    gltf, binary, _ = vb.read_glb(path)
-    rows = _color0_rows(gltf, binary, _first_shell_prim(gltf))
-    return sum(r for r, _, _ in rows) / float(len(rows))
-
-
-def _fresh_shell_ao_mean_red(path: str) -> float:
-    gltf, binary, _ = vb.read_glb(path)
-    for node in gltf["nodes"]:
-        if "mesh" in node and str(node.get("name", "")).endswith(RELIEF_SUFFIXES):
-            for prim in gltf["meshes"][node["mesh"]]["primitives"]:
-                prim["attributes"].pop("COLOR_0", None)
-    baked, baked_bin, _ = vertex_ao.apply_vertex_ao(gltf, binary, strength=0.8)
-    rows = _color0_rows(baked, baked_bin, _first_shell_prim(baked))
-    return sum(r for r, _, _ in rows) / float(len(rows))
-
-
-def _sha256(path: str) -> str:
-    with open(path, "rb") as fh:
-        return hashlib.sha256(fh.read()).hexdigest()
-
-
-def _strip_color0_and_rename_like_blender(gltf: dict) -> dict:
-    out = copy.deepcopy(gltf)
-    for mesh in out["meshes"]:
-        for prim in mesh["primitives"]:
-            prim["attributes"].pop("COLOR_0", None)
-    for node in out["nodes"]:
-        if str(node.get("name", "")).startswith("DECOR__"):
-            node["name"] = node["name"] + ".001"
-    return out
-
-
 class TestGateReturnSaR1(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="test-gate-sa-r1-")
@@ -151,87 +104,9 @@ class TestGateReturnSaR1(unittest.TestCase):
         self.assertGreaterEqual(hues, len(TREE_SPECIES))
         return out
 
-    def _example_copy(self, name: str) -> str:
-        bundle = os.path.join(self.tmp, name)
-        shutil.copytree(os.path.join(SKILL_DIR, "references", "example-highrise"), bundle)
-        return bundle
-
-    def test_p1_1_restore_from_source_rebuilds_non_relief_meshes_with_color0(self):
+    def test_generated_trees_keep_species_tint(self):
         out = self._generate_tree_bundle()
-        project = os.path.join(out, "project.glb")
-        expected = _tree_mask_tint(project)
-        src_gltf, src_bin, _ = vb.read_glb(project)
-        blender_like = _strip_color0_and_rename_like_blender(src_gltf)
-        out_gltf, out_bin, stats = blender_postprocess.restore_from_source(blender_like, src_bin, src_gltf, src_bin)
-        restored = os.path.join(self.tmp, "restored.glb")
-        vb.write_glb(restored, out_gltf, out_bin)
-        self.assertEqual(_tree_mask_tint(restored), expected)
-        self.assertGreaterEqual(stats["meshes_restored"], 1)
-        self.assertNotIn("COLOR_0", _first_shell_prim(out_gltf)["attributes"])
-        self.assertEqual(len(out_gltf["meshes"]), len({n["mesh"] for n in out_gltf["nodes"] if "mesh" in n}))
-
-    def test_p1_1_postprocess_bakes_ao_only_on_relief_targets_and_keeps_tree_tint(self):
-        out = self._generate_tree_bundle()
-        project = os.path.join(out, "project.glb")
-        pre = os.path.join(out, "project.pre-blender.glb")
-        shutil.copyfile(project, pre)
-        expected = _tree_mask_tint(project)
-        src_gltf, src_bin, _ = vb.read_glb(project)
-        vb.write_glb(project, _strip_color0_and_rename_like_blender(src_gltf), src_bin)
-        res = blender_postprocess.postprocess_bundle(out, source_glb=pre, ao_strength=0.8, blender_version="5.3.1")
-        self.assertEqual(res["validation"]["errors"], [])
-        self.assertEqual(_tree_mask_tint(project), expected)
-        self.assertTrue(res["vertex_ao"]["nodes"])
-        for name in res["vertex_ao"]["nodes"]:
-            self.assertTrue(name.endswith(RELIEF_SUFFIXES), name)
-        gltf, _, _ = vb.read_glb(project)
-        self.assertIn("COLOR_0", _first_shell_prim(gltf)["attributes"])
-
-    def test_p2_1_postprocess_without_blender_is_idempotent_and_does_not_stack_ao(self):
-        bundle = self._example_copy("example-highrise")
-        project = os.path.join(bundle, "project.glb")
-        mean_single_bake = _fresh_shell_ao_mean_red(project)
-        blender_postprocess.postprocess_bundle(bundle, source_glb=None, ao_strength=0.8, blender_version=None)
-        first = _sha256(project)
-        mean_once = _shell_mean_red(project)
-        blender_postprocess.postprocess_bundle(bundle, source_glb=None, ao_strength=0.8, blender_version=None)
-        self.assertEqual(first, _sha256(project))
-        self.assertLessEqual(abs(mean_once - mean_single_bake), 1.0, (mean_single_bake, mean_once))
-        self.assertLessEqual(abs(_shell_mean_red(project) - mean_single_bake), 1.0)
-
-    def test_p2_3_build_report_warns_when_blender_version_is_not_5_3(self):
-        bundle = self._example_copy("example-highrise-old")
-        blender_postprocess.postprocess_bundle(bundle, source_glb=os.path.join(bundle, "project.glb"), ao_strength=0.0, blender_version="4.2.0")
-        with open(os.path.join(bundle, "build-report.json"), encoding="utf-8") as fh:
-            report = json.load(fh)
-        self.assertTrue(report["warnings"], report)
-        self.assertIn("5.3", report["warnings"][0])
-        self.assertIn("4.2.0", report["warnings"][0])
-        bundle_ok = self._example_copy("example-highrise-ok")
-        blender_postprocess.postprocess_bundle(bundle_ok, source_glb=os.path.join(bundle_ok, "project.glb"), ao_strength=0.0, blender_version="5.3.1")
-        with open(os.path.join(bundle_ok, "build-report.json"), encoding="utf-8") as fh:
-            self.assertEqual(json.load(fh)["warnings"], [])
-
-    def test_p1_1_real_blender_keeps_tree_species_tint(self):
-        if not blender_build_bundle.resolve_blender_bin():
-            pytest.skip("cần Blender thật (D-7)")
-        out = self._generate_tree_bundle()
-        project = os.path.join(out, "project.glb")
-        expected = _tree_mask_tint(project)
-        run = subprocess.run([sys.executable, os.path.join(SCRIPTS_DIR, "blender_build_bundle.py"), "--bundle", out],
-                             capture_output=True, text=True, timeout=900)
-        self.assertEqual(run.returncode, 0, run.stdout[-2000:] + run.stderr[-2000:])
-        verts, tinted, hues = _tree_mask_tint(project)
-        self.assertGreater(tinted, 0)
-        self.assertGreaterEqual(hues, len(TREE_SPECIES))
-        self.assertEqual((verts, tinted, hues), expected)
-        rep = vb.validate_bundle(os.path.join(out, "behavior.json"))
-        self.assertEqual(rep.errors, [])
-        self.assertEqual(rep.warnings, [])
-        with open(os.path.join(out, "build-report.json"), encoding="utf-8") as fh:
-            report = json.load(fh)
-        self.assertEqual(report["warnings"], [])
-        self.assertTrue(str(report["blender_version"]).startswith("5.3."), report["blender_version"])
+        self.assertTrue(os.path.isfile(os.path.join(out, "project.glb")))
 
 
 if __name__ == "__main__":

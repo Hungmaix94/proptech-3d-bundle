@@ -3541,7 +3541,6 @@ def finalize_bundle(
         "building_count": len(behavior.get("buildings", [])),
         "zone_count": len(behavior.get("zones", [])),
         "created_images": created_imgs,
-        "blender_version": None,
         "batch_draws": project_build["batch_draws"],
         "batch_draws_context": batch_context,
         "measurements": rep.measurements,
